@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { memo, useCallback, useRef, useState } from 'react';
 import { ChevronUp, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Direction } from '../game/engine';
 
@@ -32,7 +32,9 @@ function dirBtnClass(active: Direction | null, dir: Direction): string {
 }
 
 // On-screen D-pad for touch devices. Supports multi-touch (move + skill simultaneously).
-export function MobileControls({ onDir, docked = false }: Props) {
+// メインループはgameを毎フレーム更新するため親は高頻度に再レンダーされるが、このコンポーネントの
+// propsは(onDir, docked)のみで基本的に不変。memoで不要な再レンダーを丸ごとスキップする。
+function MobileControlsImpl({ onDir, docked = false }: Props) {
   const [active, setActive] = useState<Direction | null>(null);
   const padRef = useRef<HTMLDivElement>(null);
   /** Active touch/pointer ids on the D-pad — each tracked independently. */
@@ -139,3 +141,5 @@ export function MobileControls({ onDir, docked = false }: Props) {
     </div>
   );
 }
+
+export const MobileControls = memo(MobileControlsImpl);

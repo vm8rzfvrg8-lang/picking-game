@@ -208,6 +208,33 @@ class AudioManager {
     bgmController.stopImmediate();
   }
 
+  private ctxSuspendedByVisibility = false;
+  private bgmPausedByVisibility = false;
+
+  /** タブがバックグラウンドになった際にAudioContextとBGMを一時停止し、CPU負荷を下げる。 */
+  suspendForBackground(): void {
+    if (this.ctx && this.ctx.state === 'running') {
+      this.ctxSuspendedByVisibility = true;
+      void this.ctx.suspend();
+    }
+    if (bgmController.isPlaying()) {
+      this.bgmPausedByVisibility = true;
+      bgmController.pauseForVisibility();
+    }
+  }
+
+  /** タブがフォアグラウンドに戻った際、上記で止めたものだけを元の状態に復帰させる。 */
+  resumeFromBackground(): void {
+    if (this.ctxSuspendedByVisibility && this.ctx) {
+      this.ctxSuspendedByVisibility = false;
+      void this.ctx.resume();
+    }
+    if (this.bgmPausedByVisibility) {
+      this.bgmPausedByVisibility = false;
+      bgmController.resumeForVisibility();
+    }
+  }
+
   private tryCooldown(key: SfxCooldownKey): boolean {
     const now = performance.now();
     const last = this.cooldownAt[key] ?? 0;
@@ -534,4 +561,14 @@ export function fadeOutBgm(): void {
 
 export function stopBgm(): void {
   audioManager.stopBgm();
+}
+
+/** タブ非表示時にAudioContext/BGMを一時停止する（発熱・バッテリー対策）。 */
+export function suspendAudioForBackground(): void {
+  audioManager.suspendForBackground();
+}
+
+/** タブ再表示時に上記で止めたものだけを復帰させる。 */
+export function resumeAudioFromBackground(): void {
+  audioManager.resumeFromBackground();
 }

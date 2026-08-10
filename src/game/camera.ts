@@ -33,9 +33,12 @@ export function gridWorldY(gridY: number): number {
   return (gridY + TOP_DECOR_ROWS) * TILE;
 }
 
+/** 定数のみから決まる値のため、呼び出しごとに新規オブジェクトを確保せず単一インスタンスを再利用する。 */
+const DECOR_OFFSET = { x: LEFT_DECOR_COLS * TILE, y: TOP_DECOR_ROWS * TILE };
+
 /** Pixel offsets applied before grid-local drawing passes. */
 export function gridDecorOffset(): { x: number; y: number } {
-  return { x: LEFT_DECOR_COLS * TILE, y: TOP_DECOR_ROWS * TILE };
+  return DECOR_OFFSET;
 }
 
 /** ~10-tile zoom; smooth-follow player center in X and Y. */
@@ -73,11 +76,15 @@ export function computeCameraOffset(
   return { cameraX: t.cameraX, cameraY: t.cameraY };
 }
 
-export function cullBoundsFromCamera(cam: CameraState): CullBounds {
-  return {
-    minX: cam.cameraX,
-    minY: cam.cameraY,
-    maxX: cam.cameraX + cam.viewWorldW,
-    maxY: cam.cameraY + cam.viewWorldH,
-  };
+/**
+ * `out` を渡すと既存オブジェクトを書き換えて返す（毎フレーム呼ばれるホットパスでの
+ * アロケーションを避けるため）。省略時は従来どおり新規オブジェクトを返す。
+ */
+export function cullBoundsFromCamera(cam: CameraState, out?: CullBounds): CullBounds {
+  const bounds = out ?? { minX: 0, minY: 0, maxX: 0, maxY: 0 };
+  bounds.minX = cam.cameraX;
+  bounds.minY = cam.cameraY;
+  bounds.maxX = cam.cameraX + cam.viewWorldW;
+  bounds.maxY = cam.cameraY + cam.viewWorldH;
+  return bounds;
 }

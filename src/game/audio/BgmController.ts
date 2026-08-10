@@ -105,6 +105,24 @@ class BgmController {
     this.audio.currentTime = 0;
   }
 
+  isPlaying(): boolean {
+    return !!this.audio && !this.audio.paused;
+  }
+
+  /** タブがバックグラウンドになった際、再生位置を保持したまま一時停止する（巻き戻りなし）。 */
+  pauseForVisibility(): void {
+    if (this.audio && !this.audio.paused) this.audio.pause();
+  }
+
+  /** タブがフォアグラウンドに戻った際、ミュートでなければ再生を再開する。 */
+  resumeForVisibility(): void {
+    if (this.audio && this.audio.paused && !this.masterMuted) {
+      void this.audio.play().catch(() => {
+        /* may fail without a fresh user gesture on some browsers */
+      });
+    }
+  }
+
   private cancelFade(): void {
     if (this.fadeRaf !== null) {
       cancelAnimationFrame(this.fadeRaf);

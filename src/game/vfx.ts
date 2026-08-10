@@ -778,6 +778,23 @@ function spawnAmbientDust(vfx: VfxState) {
   });
 }
 
+/**
+ * 期限切れ要素を「毎フレーム新しい配列を確保する map+filter」ではなく、既存配列を
+ * 書き込みインデックスで前詰めするインプレース処理で取り除く（GCアロケーションを削減）。
+ * `tick` はアイテムを直接ミューテートし、生存させたい場合は true を返す。
+ */
+function compactInPlace<T>(arr: T[], tick: (item: T) => boolean): void {
+  let write = 0;
+  for (let read = 0; read < arr.length; read++) {
+    const item = arr[read];
+    if (tick(item)) {
+      arr[write] = item;
+      write++;
+    }
+  }
+  arr.length = write;
+}
+
 export function updateVfx(
   vfx: VfxState,
   dtMs: number,
@@ -807,37 +824,43 @@ export function updateVfx(
     }
   }
 
-  vfx.knockbackBursts = vfx.knockbackBursts
-    .map((b) => ({ ...b, timer: b.timer - dtMs }))
-    .filter((b) => b.timer > 0);
+  compactInPlace(vfx.knockbackBursts, (b) => {
+    b.timer -= dtMs;
+    return b.timer > 0;
+  });
 
   if (vfx.jamLightning) {
     vfx.jamLightning.timer -= dtMs;
     if (vfx.jamLightning.timer <= 0) vfx.jamLightning = null;
   }
 
-  vfx.pickFlashes = vfx.pickFlashes
-    .map((f) => ({ ...f, timer: f.timer - dtMs }))
-    .filter((f) => f.timer > 0);
+  compactInPlace(vfx.pickFlashes, (f) => {
+    f.timer -= dtMs;
+    return f.timer > 0;
+  });
 
-  vfx.popTexts = vfx.popTexts
-    .map((t) => ({ ...t, timer: t.timer - dtMs, y: t.y - dtMs * 0.035 }))
-    .filter((t) => t.timer > 0);
+  compactInPlace(vfx.popTexts, (t) => {
+    t.timer -= dtMs;
+    t.y -= dtMs * 0.035;
+    return t.timer > 0;
+  });
 
-  vfx.trailMarks = vfx.trailMarks
-    .map((t) => ({ ...t, timer: t.timer - dtMs }))
-    .filter((t) => t.timer > 0);
+  compactInPlace(vfx.trailMarks, (t) => {
+    t.timer -= dtMs;
+    return t.timer > 0;
+  });
 
-  vfx.harvestFeedbacks = vfx.harvestFeedbacks
-    .map((g) => ({ ...g, timer: g.timer - dtMs }))
-    .filter((g) => g.timer > 0);
+  compactInPlace(vfx.harvestFeedbacks, (g) => {
+    g.timer -= dtMs;
+    return g.timer > 0;
+  });
 
-  vfx.orbTrailSparks = vfx.orbTrailSparks
-    .map((s) => ({ ...s, life: s.life - dtMs }))
-    .filter((s) => s.life > 0);
+  compactInPlace(vfx.orbTrailSparks, (s) => {
+    s.life -= dtMs;
+    return s.life > 0;
+  });
 
-  const remainingOrbs: PickAbsorbOrb[] = [];
-  for (const orb of vfx.pickAbsorbOrbs) {
+  compactInPlace(vfx.pickAbsorbOrbs, (orb) => {
     const target = resolveAbsorbTargetPx(orb.who, orb.rivalId, absorbTargets);
 
     if (orb.phase === 'fly') {
@@ -865,19 +888,15 @@ export function updateVfx(
         orb.phase = 'fade';
         orb.fadeElapsed = 0;
       }
-      remainingOrbs.push(orb);
-      continue;
+      return true;
     }
 
     orb.fadeElapsed += dtMs;
-    if (orb.fadeElapsed < ORB_FADE_MS) {
-      remainingOrbs.push(orb);
-    }
-  }
-  vfx.pickAbsorbOrbs = remainingOrbs;
+    return orb.fadeElapsed < ORB_FADE_MS;
+  });
 
   const dt = dtMs / 1000;
-  vfx.particles = vfx.particles.filter((p) => {
+  compactInPlace(vfx.particles, (p) => {
     p.life -= dtMs;
     p.x += p.vx * dt;
     p.y += p.vy * dt;
@@ -887,14 +906,22 @@ export function updateVfx(
   });
 }
 
-export function getShakeOffset(vfx: VfxState): { x: number; y: number } {
-  if (vfx.shakeMs <= 0 || vfx.shakeDuration <= 0) return { x: 0, y: 0 };
+/**
+ * `out` を渡すと既存オブジェクトを書き換えて返す（毎フレーム呼ばれるホットパスでの
+ * アロケーションを避けるため）。省略時は従来どおり新規オブジェクトを返す。
+ */
+export function getShakeOffset(vfx: VfxState, out?: { x: number; y: number }): { x: number; y: number } {
+  const offset = out ?? { x: 0, y: 0 };
+  if (vfx.shakeMs <= 0 || vfx.shakeDuration <= 0) {
+    offset.x = 0;
+    offset.y = 0;
+    return offset;
+  }
   const t = vfx.shakeMs / vfx.shakeDuration;
   const mag = vfx.shakeMag * t * t;
-  return {
-    x: (Math.random() - 0.5) * mag * 2,
-    y: (Math.random() - 0.5) * mag * 2,
-  };
+  offset.x = (Math.random() - 0.5) * mag * 2;
+  offset.y = (Math.random() - 0.5) * mag * 2;
+  return offset;
 }
 
 export function drawVfx(ctx: CanvasRenderingContext2D, vfx: VfxState, cull?: import('./camera').CullBounds) {

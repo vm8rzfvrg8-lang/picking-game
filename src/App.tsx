@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameState, DEFAULT_CPU_COUNT, DEFAULT_PICK_COUNT, PLAYER_COOLDOWN_MS, TILE } from './game/constants';
 import { getComboCanvasColor, getComboMoveCooldown } from './game/combo';
-import { computeCameraTransform, cullBoundsFromCamera, gridDecorOffset, type CameraState } from './game/camera';
+import { computeCameraTransform, cullBoundsFromCamera, gridDecorOffset, type CameraState, type CullBounds } from './game/camera';
 import { Difficulty } from './game/difficulty';
 import { Direction, Input, isPickInput, newGame, startPlaying, enterTutorial, returnToStart, step, getKnockbackVisualOffset, isKnockbackMoving, getKnockbackDrawFx } from './game/engine';
 import {
@@ -14,7 +14,7 @@ import {
   applyRetroColorFilter,
   drawOffscreenTargetIndicator,
 } from './game/renderer';
-import { sfx, setMuted, unlockAudio, playSkillSfx, startBgm, fadeOutBgm, stopBgm } from './game/sound';
+import { sfx, setMuted, unlockAudio, playSkillSfx, startBgm, fadeOutBgm, stopBgm, suspendAudioForBackground, resumeAudioFromBackground } from './game/sound';
 import { AudioSettingsModal } from './components/AudioSettingsModal';
 import { useKeyboardInput } from './hooks/useKeyboardInput';
 import { useAnimationFrame } from './hooks/useAnimationFrame';
@@ -88,6 +88,11 @@ import {
   type VfxState,
 } from './game/vfx';
 
+// HTML/CSS HUD（RaceProgressHud/ComboHud/SkillButton等）への状態反映間隔。
+// Canvas描画はgameRef/vfxRefを直接参照して毎フレーム描画されるため、この値を上げても
+// ゲーム自体の見た目・操作感には影響しない（HUDの数値更新頻度のみが下がる）。
+const HUD_SYNC_INTERVAL_MS = 50; // 20Hz
+
 function snapCameraTo(
   cameraRef: React.MutableRefObject<CameraState>,
   viewportRef: React.MutableRefObject<{ width: number; height: number }>,
@@ -131,6 +136,24 @@ export default function App() {
   mutedRef.current = muted;
   const [audioSettingsOpen, setAudioSettingsOpen] = useState(false);
 
+  // タブが非表示（バックグラウンド）の間はメインループ（RAF）とオーディオを止め、発熱・バッテリー消費を抑える。
+  const [isTabVisible, setIsTabVisible] = useState(
+    () => typeof document === 'undefined' || !document.hidden,
+  );
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      const visible = !document.hidden;
+      setIsTabVisible(visible);
+      if (visible) {
+        resumeAudioFromBackground();
+      } else {
+        suspendAudioForBackground();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, []);
+
   // Visual interpolated positions (grid units)
   const playerVisualRef = useRef({ x: game.player.x, y: game.player.y });
   const rivalVisualRefs = useRef<Record<number, { x: number; y: number }>>({});
@@ -148,6 +171,13 @@ export default function App() {
   const vfxRef = useRef<VfxState>(createVfx());
   const goalFxDoneRef = useRef(false);
   const skillUseRef = useRef(false);
+  // 毎フレーム呼ばれるホットパス用に再利用するワークオブジェクト（GCアロケーション削減）。
+  const cullBoundsRef = useRef<CullBounds>({ minX: 0, minY: 0, maxX: 0, maxY: 0 });
+  const shakeOffsetRef = useRef({ x: 0, y: 0 });
+  // HTML/CSS製HUD（進行度バー・コンボ・タイマー等）へのReact状態同期は間引く。
+  // Canvas描画自体はgameRef/vfxRefを直接参照するため、この間引きの影響を受けない。
+  const hudSyncAccumRef = useRef(0);
+  const lastSyncedPhaseRef = useRef(game.phase);
 
   const [countdownLabel, setCountdownLabel] = useState<CountdownLabel | null>(null);
   const [countdownAnimKey, setCountdownAnimKey] = useState(0);
@@ -326,7 +356,7 @@ export default function App() {
   }, []);
 
   // --- Main loop ---
-  useAnimationFrame(game.phase === 'playing' || game.phase === 'tutorial', (dt) => {
+  useAnimationFrame((game.phase === 'playing' || game.phase === 'tutorial') && isTabVisible, (dt) => {
     const dtMs = dt * 1000;
     blinkRef.current += dt;
     const g = gameRef.current;
@@ -488,7 +518,15 @@ export default function App() {
       }
       if (res.state !== g) {
         gameRef.current = res.state;
-        setGame(res.state);
+        // HUD（HTML/CSS）への反映は20Hzに間引く。ゲーム進行やCanvas描画はgameRefを直接参照するため無影響。
+        // フェーズ遷移（won/lost等）だけは表示の遅延を避けるため即時反映する。
+        hudSyncAccumRef.current += dtMs;
+        const phaseChanged = res.state.phase !== lastSyncedPhaseRef.current;
+        if (phaseChanged || hudSyncAccumRef.current >= HUD_SYNC_INTERVAL_MS) {
+          hudSyncAccumRef.current = 0;
+          lastSyncedPhaseRef.current = res.state.phase;
+          setGame(res.state);
+        }
         if (res.events.some((e) => e.type === 'collision' || e.type === 'yield' || e.type === 'knockback' || e.type === 'trapTriggered')) {
           playerVisualRef.current = {
             x: res.state.player.x,
@@ -558,9 +596,9 @@ export default function App() {
       const ctx = canvas.getContext('2d');
       if (ctx) {
         const { width: viewW, height: viewH, dpr } = viewportRef.current;
-        const shake = getShakeOffset(vfxRef.current);
+        const shake = getShakeOffset(vfxRef.current, shakeOffsetRef.current);
         const cam = cameraRef.current;
-        const cull = cullBoundsFromCamera(cam);
+        const cull = cullBoundsFromCamera(cam, cullBoundsRef.current);
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, viewW, viewH);
         ctx.save();
@@ -627,7 +665,7 @@ export default function App() {
   });
 
   // Static render on start screen
-  useAnimationFrame(game.phase === 'start', () => {
+  useAnimationFrame(game.phase === 'start' && isTabVisible, () => {
     const canvas = canvasRef.current;
     if (canvas) {
       const ctx = canvas.getContext('2d');

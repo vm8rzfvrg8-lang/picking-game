@@ -3,11 +3,11 @@
  * Replace files under public/sounds/ (see manifest.ts) to swap voices / footsteps / paper.
  */
 import { SkillType } from './skills';
-import { audioManager, unlockAudio, setMuted, isMuted, getAudioVolumes, setAudioVolume, setAudioVolumes, resetAudioVolumes, startBgm, fadeOutBgm, stopBgm } from './audio/AudioManager';
+import { audioManager, unlockAudio, setMuted, isMuted, getAudioVolumes, setAudioVolume, setAudioVolumes, resetAudioVolumes, startBgm, fadeOutBgm, stopBgm, suspendAudioForBackground, resumeAudioFromBackground } from './audio/AudioManager';
 
 export type { AudioCategory, AudioVolumes } from './audio/AudioManager';
 export { DEFAULT_AUDIO_VOLUMES } from './audio/AudioManager';
-export { unlockAudio, setMuted, isMuted, getAudioVolumes, setAudioVolume, setAudioVolumes, resetAudioVolumes, startBgm, fadeOutBgm, stopBgm };
+export { unlockAudio, setMuted, isMuted, getAudioVolumes, setAudioVolume, setAudioVolumes, resetAudioVolumes, startBgm, fadeOutBgm, stopBgm, suspendAudioForBackground, resumeAudioFromBackground };
 
 export interface CollisionSfxOptions {
   playerKnocked?: boolean;
