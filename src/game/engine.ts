@@ -10,6 +10,7 @@ import {
   RivalEntity,
   Direction,
   Difficulty,
+  SkillState,
   DEFAULT_CPU_COUNT,
   MAX_LOOP_ITERATIONS_PER_FRAME,
   RIVAL_STUCK_DETECT_MS,
@@ -18,6 +19,7 @@ import {
   clampCpuCount,
 } from './constants';
 import { getDifficultyConfig, type DifficultyConfig } from './difficulty';
+import { HitType, PlayerState, getPlayerCombatState, getRivalCombatState } from './combat';
 import {
   attemptedIntoCell,
   applySimpleKnockback,
@@ -36,11 +38,18 @@ import {
 } from './combo';
 import { registerFinish } from './result';
 import type { GameEvent, StepResult } from './events';
-import { createInitialSkills, isPushThroughActive, isSuperSpeedActive, isMusouRunning, tickSkills, useSkill, SkillType, SKILL_JAM_RADIUS, SKILL_JAM_CONFUSED_STOP_CHANCE } from './skills';
-import { isAirborneKnockbackActive } from './randomKnockback';
+import { completeMusouRun, createInitialSkills, isPushThroughActive, isSuperSpeedActive, isMusouRunning, tickSkills, useSkill, SkillType, SKILL_JAM_RADIUS, SKILL_JAM_CONFUSED_STOP_CHANCE } from './skills';
+import {
+  buildOccupancyCheck,
+  buildRadialKnockbackState,
+  isAirborneKnockbackActive,
+  pickRadialLandingCell,
+  RANDOM_KB_IMMUNE_MS,
+} from './randomKnockback';
 import {
   applyRandomKnockbackToTarget,
   stepHadouEffects,
+  stepRivalHadouEffects,
   stepMusouRun,
   tickSkillEntityTimers,
 } from './skillRuntime';
@@ -63,6 +72,7 @@ import {
   facingFromKnockback,
   tickKnockbackEntity,
   type KnockbackDirection,
+  type KnockbackState,
   type KnockbackTarget,
   type KnockbackVisualOpts,
 } from './knockback';
@@ -902,6 +912,168 @@ function allOccupiers(state: GameState): { x: number; y: number }[] {
   ];
 }
 
+/** 相打ちクラッシュ: 通常ノックバックの約2〜3倍の距離。 */
+const SKILL_CRASH_KB_DISTANCE = 6;
+/** 相打ちクラッシュ: 滞空時間も通常より長め（演出のため）。 */
+const SKILL_CRASH_KB_DURATION_MS = 900;
+/** 相打ちクラッシュ: 着地後スタンも通常の空中着地(1000ms)より長く設定。 */
+const SKILL_CRASH_LANDING_STUN_MS = 1800;
+
+function forceCancelSkillState(): SkillState {
+  return { gaugeMs: 0, activeId: null, activeRemainingMs: 0 };
+}
+
+/** 一方をもう一方から遠ざける方向へ、大きめのノックバックを構築する（相打ちクラッシュ用）。 */
+function buildCrashKnockback(
+  grid: GameState['grid'],
+  awayFromX: number,
+  awayFromY: number,
+  fromX: number,
+  fromY: number,
+  isOccupied: (x: number, y: number) => boolean,
+): { landing: { x: number; y: number }; knockback: KnockbackState } | null {
+  const landing = pickRadialLandingCell(
+    grid,
+    awayFromX,
+    awayFromY,
+    fromX,
+    fromY,
+    SKILL_CRASH_KB_DISTANCE,
+    isOccupied,
+  );
+  if (!landing) return null;
+  const seed = Math.floor(Math.random() * 10000);
+  const kb = buildRadialKnockbackState(fromX, fromY, landing.x, landing.y, seed, SKILL_CRASH_KB_DURATION_MS);
+  return { landing, knockback: { ...kb, landingStunMs: SKILL_CRASH_LANDING_STUN_MS } };
+}
+
+/**
+ * 特別処理: お互いが SKILL_ACTIVE 状態で衝突した「相打ちクラッシュ」。
+ * 双方のスキル状態を強制解除し、通常より大きく・長く逆方向へ吹き飛ばす。
+ * カメラシェイク・ヒットストップ・スパーク演出は 'skillClash' イベント経由で
+ * 描画層（App.tsx / vfx.ts の triggerSkillClashFx）に委譲する。
+ */
+function resolveSkillClash(
+  s: GameState,
+  originalState: GameState,
+  rivalIndex: number,
+  events: GameEvent[],
+): GameState {
+  const rival = s.rivals[rivalIndex];
+  const px = s.player.x;
+  const py = s.player.y;
+  const rx = rival.x;
+  const ry = rival.y;
+  const isOccupied = buildOccupancyCheck(originalState);
+
+  let player = { ...s.player };
+  let nextRival = { ...rival };
+
+  // 注意: プレイヤーの isPicking / pickProgress は PlayerEntity ではなく GameState 直下にある。
+  if (s.isPicking) events.push({ type: 'pickCancel', who: 'player' });
+  if (nextRival.isPicking) events.push({ type: 'pickCancel', who: 'rival' });
+
+  const playerCrash = buildCrashKnockback(s.grid, rx, ry, px, py, (x, y) =>
+    isOccupied(x, y, { kind: 'player' }),
+  );
+  const rivalCrash = buildCrashKnockback(s.grid, px, py, rx, ry, (x, y) =>
+    isOccupied(x, y, { kind: 'rival', id: rival.id }),
+  );
+
+  if (playerCrash) {
+    const kb = playerCrash.knockback;
+    player = {
+      ...player,
+      knockback: kb,
+      stun: 0,
+      facing: facingFromKnockback({ x: kb.dirX, y: kb.dirY }),
+      knockbackImmuneMs: SKILL_CRASH_KB_DURATION_MS + RANDOM_KB_IMMUNE_MS,
+    };
+    events.push({
+      type: 'knockback',
+      who: 'player',
+      x: px,
+      y: py,
+      dirX: kb.dirX,
+      dirY: kb.dirY,
+      force: kb.totalDistance,
+      durationMs: SKILL_CRASH_KB_DURATION_MS,
+      seed: kb.seed,
+      isAirborne: true,
+      randomLaunch: true,
+    });
+  }
+
+  if (rivalCrash) {
+    const kb = rivalCrash.knockback;
+    nextRival = {
+      ...nextRival,
+      knockback: kb,
+      stun: 0,
+      isPicking: false,
+      pickProgress: 0,
+      facing: facingFromKnockback({ x: kb.dirX, y: kb.dirY }),
+      knockbackImmuneMs: SKILL_CRASH_KB_DURATION_MS + RANDOM_KB_IMMUNE_MS,
+    };
+    events.push({
+      type: 'knockback',
+      who: 'rival',
+      rivalId: rival.id,
+      x: rx,
+      y: ry,
+      dirX: kb.dirX,
+      dirY: kb.dirY,
+      force: kb.totalDistance,
+      durationMs: SKILL_CRASH_KB_DURATION_MS,
+      seed: kb.seed,
+      isAirborne: true,
+      randomLaunch: true,
+    });
+  } else {
+    nextRival = { ...nextRival, isPicking: false, pickProgress: 0 };
+  }
+
+  // 双方のスキル状態を強制解除（無双疾走中ならパス自体も破棄してフェード演出へ）
+  let next = isMusouRunning(s) ? completeMusouRun(s) : { ...s, skills: forceCancelSkillState() };
+  const rivalSkills = [...next.rivalSkills];
+  rivalSkills[rivalIndex] = forceCancelSkillState();
+
+  const rivals = [...next.rivals];
+  rivals[rivalIndex] = nextRival;
+
+  next = {
+    ...next,
+    player,
+    rivals,
+    rivalSkills,
+    isPicking: false,
+    pickProgress: 0,
+    version: next.version + 1,
+  };
+  next.collisionFx = 600;
+  next.collisionPos = { x: (px + rx) / 2 + 0.5, y: (py + ry) / 2 + 0.5 };
+  next.lastCollisionElapsed = next.elapsed;
+
+  events.push({
+    type: 'collision',
+    involvesPlayer: true,
+    playerKnockedBack: !!playerCrash,
+    rivalKnockedBack: !!rivalCrash,
+    playerWrongWay: false,
+    rivalWrongWay: false,
+    playerPushed: !!playerCrash,
+    rivalPushed: !!rivalCrash,
+    knockbackSeedA: playerCrash?.knockback.seed ?? 0,
+    knockbackSeedB: rivalCrash?.knockback.seed ?? rival.id,
+    hitType: HitType.Skill,
+    crash: true,
+  });
+  // 'collision' より後に発火させ、通常のシェイクをクラッシュ専用の強い演出で上書きする。
+  events.push({ type: 'skillClash', x: next.collisionPos.x, y: next.collisionPos.y });
+
+  return next;
+}
+
 function applyCollision(
   s: GameState,
   state: GameState,
@@ -913,6 +1085,14 @@ function applyCollision(
     rivalAttemptDir: Direction | null;
   },
 ): GameState {
+  if (
+    getPlayerCombatState(s) === PlayerState.SkillActive &&
+    getRivalCombatState(s.rivals[rivalIndex], s.rivalSkills[rivalIndex] ?? createInitialSkills()) ===
+      PlayerState.SkillActive
+  ) {
+    return resolveSkillClash(s, state, rivalIndex, events);
+  }
+
   const px0 = state.player.x;
   const py0 = state.player.y;
   const rx0 = state.rivals[rivalIndex].x;
@@ -975,6 +1155,7 @@ function applyCollision(
       rivalWrongWay: false,
       playerPushed: false,
       rivalPushed: true,
+      hitType: HitType.Skill,
     });
   }
 
@@ -1031,6 +1212,7 @@ function applyCollision(
       rivalWrongWay: false,
       playerPushed: true,
       rivalPushed: false,
+      hitType: HitType.Skill,
     });
   }
 
@@ -1067,6 +1249,7 @@ function applyCollision(
       rivalWrongWay: false,
       playerPushed: false,
       rivalPushed: true,
+      hitType: HitType.Skill,
     });
   }
 
@@ -1133,7 +1316,13 @@ function applyCollision(
       rivalWrongWay: false,
       playerPushed: playerKnocked,
       rivalPushed: false,
+      hitType: HitType.Skill,
     });
+  }
+
+  // 通常BUMP × ピッキング中 → 完全に無効化（スルー）。作業も中断させず、ノックバックも発生させない。
+  if (saved.playerPicking || saved.rivalPicking) {
+    return s;
   }
 
   const pWrong = isWrongWay(px0, py0, playerDir);
@@ -1313,6 +1502,7 @@ function applyCollision(
     rivalWrongWay: rWrong,
     playerPushed: playerKnocked || pYield,
     rivalPushed: rivalKnocked || rYield,
+    hitType: HitType.Bump,
   });
 }
 
@@ -1361,6 +1551,94 @@ function finishRivalRivalCollisionFx(
   return s;
 }
 
+/** CPU同士版の相打ちクラッシュ（現状CPUは自発的にスキルを使わないため実質未到達だが、将来のCPUスキルAI拡張に備える）。 */
+function resolveRivalSkillClash(
+  s: GameState,
+  originalState: GameState,
+  moverIndex: number,
+  blockerIndex: number,
+  events: GameEvent[],
+): GameState {
+  const a = s.rivals[moverIndex];
+  const b = s.rivals[blockerIndex];
+  const isOccupied = buildOccupancyCheck(originalState);
+
+  let nextA = { ...a };
+  let nextB = { ...b };
+
+  if (nextA.isPicking) events.push({ type: 'pickCancel', who: 'rival' });
+  if (nextB.isPicking) events.push({ type: 'pickCancel', who: 'rival' });
+
+  const aCrash = buildCrashKnockback(s.grid, b.x, b.y, a.x, a.y, (x, y) =>
+    isOccupied(x, y, { kind: 'rival', id: a.id }),
+  );
+  const bCrash = buildCrashKnockback(s.grid, a.x, a.y, b.x, b.y, (x, y) =>
+    isOccupied(x, y, { kind: 'rival', id: b.id }),
+  );
+
+  if (aCrash) {
+    const kb = aCrash.knockback;
+    nextA = {
+      ...nextA,
+      knockback: kb,
+      stun: 0,
+      isPicking: false,
+      pickProgress: 0,
+      facing: facingFromKnockback({ x: kb.dirX, y: kb.dirY }),
+      knockbackImmuneMs: SKILL_CRASH_KB_DURATION_MS + RANDOM_KB_IMMUNE_MS,
+    };
+  } else {
+    nextA = { ...nextA, isPicking: false, pickProgress: 0 };
+  }
+
+  if (bCrash) {
+    const kb = bCrash.knockback;
+    nextB = {
+      ...nextB,
+      knockback: kb,
+      stun: 0,
+      isPicking: false,
+      pickProgress: 0,
+      facing: facingFromKnockback({ x: kb.dirX, y: kb.dirY }),
+      knockbackImmuneMs: SKILL_CRASH_KB_DURATION_MS + RANDOM_KB_IMMUNE_MS,
+    };
+  } else {
+    nextB = { ...nextB, isPicking: false, pickProgress: 0 };
+  }
+
+  const rivalSkills = [...s.rivalSkills];
+  rivalSkills[moverIndex] = forceCancelSkillState();
+  rivalSkills[blockerIndex] = forceCancelSkillState();
+
+  const rivals = [...s.rivals];
+  rivals[moverIndex] = nextA;
+  rivals[blockerIndex] = nextB;
+
+  const next = { ...s, rivals, rivalSkills, version: s.version + 1 };
+  next.collisionFx = 600;
+  next.collisionPos = { x: (a.x + b.x) / 2 + 0.5, y: (a.y + b.y) / 2 + 0.5 };
+  next.lastCollisionElapsed = next.elapsed;
+
+  events.push({
+    type: 'collision',
+    involvesPlayer: false,
+    playerKnockedBack: !!aCrash,
+    rivalKnockedBack: !!bCrash,
+    playerWrongWay: false,
+    rivalWrongWay: false,
+    playerPushed: !!aCrash,
+    rivalPushed: !!bCrash,
+    knockbackSeedA: aCrash?.knockback.seed ?? a.id,
+    knockbackSeedB: bCrash?.knockback.seed ?? b.id,
+    hitType: HitType.Skill,
+    crash: true,
+  });
+  // 'collision' より後に発火させ、通常のシェイクをクラッシュ専用の強い演出で上書きする。
+  events.push({ type: 'skillClash', x: next.collisionPos.x, y: next.collisionPos.y });
+
+  return next;
+}
+
 /** CPU vs CPU — same wrong-way / yield / knockback / stun rules as player vs CPU. */
 function applyRivalRivalCollision(
   s: GameState,
@@ -1370,6 +1648,15 @@ function applyRivalRivalCollision(
   moverAttemptDir: Direction,
   events: GameEvent[],
 ): GameState {
+  if (
+    getRivalCombatState(s.rivals[moverIndex], s.rivalSkills[moverIndex] ?? createInitialSkills()) ===
+      PlayerState.SkillActive &&
+    getRivalCombatState(s.rivals[blockerIndex], s.rivalSkills[blockerIndex] ?? createInitialSkills()) ===
+      PlayerState.SkillActive
+  ) {
+    return resolveRivalSkillClash(s, state, moverIndex, blockerIndex, events);
+  }
+
   const ax0 = state.rivals[moverIndex].x;
   const ay0 = state.rivals[moverIndex].y;
   const bx0 = state.rivals[blockerIndex].x;
@@ -1450,6 +1737,7 @@ function applyRivalRivalCollision(
       rivalWrongWay: false,
       playerPushed: false,
       rivalPushed: true,
+      hitType: HitType.Skill,
     });
   }
 
@@ -1496,6 +1784,7 @@ function applyRivalRivalCollision(
       rivalWrongWay: false,
       playerPushed: true,
       rivalPushed: false,
+      hitType: HitType.Skill,
     });
   }
 
@@ -1534,6 +1823,7 @@ function applyRivalRivalCollision(
       rivalWrongWay: false,
       playerPushed: false,
       rivalPushed: bKnocked,
+      hitType: HitType.Skill,
     });
   }
 
@@ -1572,7 +1862,13 @@ function applyRivalRivalCollision(
       rivalWrongWay: false,
       playerPushed: aKnocked,
       rivalPushed: false,
+      hitType: HitType.Skill,
     });
+  }
+
+  // 通常BUMP × ピッキング中 → 完全に無効化（スルー）。作業も中断させず、ノックバックも発生させない。
+  if (savedA.picking || savedB.picking) {
+    return s;
   }
 
   const aWrong = isWrongWay(ax0, ay0, aDir);
@@ -1750,6 +2046,7 @@ function applyRivalRivalCollision(
     rivalWrongWay: bWrong,
     playerPushed: aKnocked || aYield,
     rivalPushed: bKnocked || bYield,
+    hitType: HitType.Bump,
   });
 }
 
@@ -1792,6 +2089,13 @@ export function step(state: GameState, input: Input, dtMs: number): StepResult {
 
   if (isPushThroughActive(s.skills)) {
     s = stepHadouEffects(s, events);
+  }
+
+  // CPUが覇道威圧中の場合も同様のアウラ処理を適用する（通常CPUは自発発動しないが、デバッグ強制発動用）。
+  for (let ri = 0; ri < s.rivals.length; ri++) {
+    if (isPushThroughActive(s.rivalSkills[ri])) {
+      s = stepRivalHadouEffects(s, ri, events);
+    }
   }
 
   if (s.collisionFx > 0) s.collisionFx = Math.max(0, s.collisionFx - dtMs);

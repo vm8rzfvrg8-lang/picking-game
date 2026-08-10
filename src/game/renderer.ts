@@ -1,5 +1,5 @@
 import { COLORS, GameState, GRID_H, GRID_W, LEFT_DECOR_COLS, RIVAL_PALETTE, TILE, TOP_DECOR_ROWS } from './constants';
-import type { CullBounds } from './camera';
+import type { CullBounds, CameraState } from './camera';
 import { gridWorldX, gridWorldY } from './camera';
 import {
   decorWorldHeight,
@@ -711,6 +711,104 @@ function drawTargetGlow(
     ctx.fillStyle = '#fff8e0';
     ctx.fillRect(ax - 2, ay + 2, 4, 4);
   }
+}
+
+/**
+ * 現在の目標（次のピッキングポイント、または全ピック完了後はゴール）が画面外にある場合に、
+ * 画面の端に張り付いて方向を示す三角形インジケーターを描画する。
+ *
+ * 呼び出し側の注意: カメラのズーム/シェイク変換をリセットした「画面空間（論理px、DPR適用前）」の
+ * コンテキストで呼び出すこと（ワールド変換をかけたまま呼ぶと位置がずれる）。
+ */
+export function drawOffscreenTargetIndicator(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  cam: CameraState,
+  viewW: number,
+  viewH: number,
+  blink: number,
+) {
+  if (state.phase !== 'playing' && state.phase !== 'tutorial') return;
+  if (state.player.jamGuideHiddenMs > 0) return;
+
+  let targetGX: number | null = null;
+  let targetGY: number | null = null;
+
+  const pt = state.targets[state.currentTarget];
+  if (pt && !pt.done) {
+    targetGX = pt.x;
+    targetGY = pt.y;
+  } else if (state.currentTarget >= state.pickCount && state.goals.length > 0) {
+    let nearest = state.goals[0];
+    let nearestDistSq = Infinity;
+    for (const g of state.goals) {
+      const dx = g.x - state.player.x;
+      const dy = g.y - state.player.y;
+      const distSq = dx * dx + dy * dy;
+      if (distSq < nearestDistSq) {
+        nearestDistSq = distSq;
+        nearest = g;
+      }
+    }
+    targetGX = nearest.x;
+    targetGY = nearest.y;
+  }
+
+  if (targetGX == null || targetGY == null) return;
+
+  const wx = gridWorldX(targetGX) + TILE / 2;
+  const wy = gridWorldY(targetGY) + TILE / 2;
+  const sx = (wx - cam.cameraX) * cam.scale;
+  const sy = (wy - cam.cameraY) * cam.scale;
+
+  const MARGIN = 30;
+  const onScreen = sx >= MARGIN && sx <= viewW - MARGIN && sy >= MARGIN && sy <= viewH - MARGIN;
+  if (onScreen) return;
+
+  // 画面中心からターゲットへの角度を求め、その直線が画面端（マージン込み矩形）と交わる点に描画する。
+  const cx = viewW / 2;
+  const cy = viewH / 2;
+  const angle = Math.atan2(sy - cy, sx - cx);
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const halfW = Math.max(1, viewW / 2 - MARGIN);
+  const halfH = Math.max(1, viewH / 2 - MARGIN);
+  const reachX = cos !== 0 ? halfW / Math.abs(cos) : Infinity;
+  const reachY = sin !== 0 ? halfH / Math.abs(sin) : Infinity;
+  const reach = Math.min(reachX, reachY);
+  const ix = cx + cos * reach;
+  const iy = cy + sin * reach;
+
+  const glowAlpha = 0.85 + 0.15 * Math.sin(blink * Math.PI * 4);
+  // 1.0〜1.15倍の間で滑らかに伸び縮みさせ、背景（本棚など）に埋もれないよう視線を引きつける。
+  const pulseScale = 1.075 + 0.075 * Math.sin(blink * Math.PI * 3);
+
+  const size = 11;
+
+  ctx.save();
+  ctx.translate(Math.round(ix), Math.round(iy));
+  ctx.rotate(angle);
+  ctx.scale(pulseScale, pulseScale);
+
+  // ベース影: 三角の背後に一回り大きい半透明の黒円を敷き、背景色との干渉を防ぐ。
+  ctx.beginPath();
+  ctx.arc(0, 0, size * 1.4, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(size, 0);
+  ctx.lineTo(-size * 0.65, -size * 0.72);
+  ctx.lineTo(-size * 0.65, size * 0.72);
+  ctx.closePath();
+  ctx.fillStyle = `rgba(255, 215, 0, ${glowAlpha})`;
+  ctx.fill();
+  // 太めの黒フチ取りで本棚などの背景色に負けないようにする。
+  ctx.strokeStyle = '#000000';
+  ctx.lineWidth = 3.5;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawGoals(

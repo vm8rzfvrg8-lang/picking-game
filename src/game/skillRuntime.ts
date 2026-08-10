@@ -383,6 +383,52 @@ export function stepHadouEffects(state: GameState, events: GameEvent[]): GameSta
   return s;
 }
 
+/**
+ * CPU版の覇道威圧アウラ処理。プレイヤー用の stepHadouEffects と同じ前方半円判定で、
+ * プレイヤーおよび他のCPUを弾き飛ばす。CPUは通常自発的にスキルを使わないため実戦では
+ * ほぼ発火しないが、デバッグ強制発動（[T]キー）時に実際に機能させるために用意する。
+ */
+export function stepRivalHadouEffects(
+  state: GameState,
+  rivalIndex: number,
+  events: GameEvent[],
+): GameState {
+  const rival = state.rivals[rivalIndex];
+  const rivalSkills = state.rivalSkills[rivalIndex];
+  if (!rival || !rivalSkills || !isPushThroughActive(rivalSkills)) return state;
+
+  const rx = rival.x;
+  const ry = rival.y;
+  const facing = rival.facing;
+  let s = state;
+
+  if (isInHadouArc(rx, ry, facing, s.player.x, s.player.y) && canReceiveRandomKnockback(s.player)) {
+    s = applyRandomKnockbackToTarget(s, s.player.x, s.player.y, { kind: 'player' }, events);
+  }
+
+  for (let i = 0; i < s.rivals.length; i++) {
+    if (i === rivalIndex) continue;
+    const other = s.rivals[i];
+    if (!isInHadouArc(rx, ry, facing, other.x, other.y)) continue;
+    if (!canReceiveRandomKnockback(other)) continue;
+    s = applyRandomKnockbackToTarget(s, other.x, other.y, { kind: 'rival', id: other.id }, events);
+  }
+
+  let trapsChanged = false;
+  const traps = s.traps.map((trap) => {
+    if (!trap.active || trap.kind !== 'bananaPeel') return trap;
+    if (!isInHadouArc(rx, ry, facing, trap.x, trap.y)) return trap;
+    trapsChanged = true;
+    return beginBananaPeelFade(trap, facingToVector(facing));
+  });
+
+  if (trapsChanged) {
+    s = { ...s, traps, version: s.version + 1 };
+  }
+
+  return s;
+}
+
 export function tryMusouBananaPass(
   state: GameState,
   x: number,

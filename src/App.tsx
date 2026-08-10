@@ -12,6 +12,7 @@ import {
   drawPlayerMarkerAt,
   eraseFloorCell,
   applyRetroColorFilter,
+  drawOffscreenTargetIndicator,
 } from './game/renderer';
 import { sfx, setMuted, unlockAudio, playSkillSfx, startBgm, fadeOutBgm, stopBgm } from './game/sound';
 import { AudioSettingsModal } from './components/AudioSettingsModal';
@@ -50,6 +51,7 @@ import {
   SkillType,
 } from './game/skills';
 import type { TutorialCallback, TutorialPhase } from './game/tutorial/types';
+import { debugForceNearestRivalSkill } from './game/debug';
 import { lerp } from './game/anim';
 import { drawMusouAfterimages, drawMusouDashAura } from './game/musouVisual';
 import {
@@ -68,6 +70,7 @@ import {
   triggerGoalUnlock,
   triggerPickComplete,
   triggerSkillActivate,
+  triggerRivalSkillActivate,
   triggerTrailMark,
   triggerWinBurst,
   triggerCountdownPulse,
@@ -77,7 +80,9 @@ import {
   clearMusouTrail,
   tickMusouVisuals,
   triggerJamLightning,
+  triggerSkillClashFx,
   drawHadouAura,
+  drawRivalSkillBurst,
   countdownBurstOrigin,
   updateVfx,
   type VfxState,
@@ -361,15 +366,18 @@ export default function App() {
 
     if (g.phase === 'playing' || (isTutorial && tutorialSimActive)) {
       const countdownFrozen = countdownActiveRef.current;
+      // 相打ちクラッシュのヒットストップ中はゲームシミュレーションを完全凍結する（VFXは別途リアルタイム再生）。
+      const hitStopActive = vfx.hitStopMs > 0;
+      const simFrozen = countdownFrozen || hitStopActive;
 
-      if (tutorialInputActive && !countdownFrozen) {
+      if (tutorialInputActive && !simFrozen) {
         moveCdRef.current += dtMs;
       }
 
       const kb = kbRef.current;
       const dir =
-        tutorialInputActive && !countdownFrozen ? touchDirRef.current ?? kb.dir : null;
-      const pick = tutorialInputActive && !countdownFrozen ? isPickInput(g, dir) : false;
+        tutorialInputActive && !simFrozen ? touchDirRef.current ?? kb.dir : null;
+      const pick = tutorialInputActive && !simFrozen ? isPickInput(g, dir) : false;
       const moveCooldown = getComboMoveCooldown(
         getPlayerMoveCooldown(PLAYER_COOLDOWN_MS, g.skills, g),
         g.pickCombo,
@@ -379,7 +387,7 @@ export default function App() {
       skillUseRef.current = false;
       if (
         tutorialInputActive &&
-        !countdownFrozen &&
+        !simFrozen &&
         !pick &&
         moveCdRef.current >= moveCooldown &&
         dir &&
@@ -391,7 +399,7 @@ export default function App() {
         moveCdRef.current = 0;
       }
 
-      const res = countdownFrozen
+      const res = simFrozen
         ? { state: g, events: [] as const }
         : step(g, input, dtMs);
       for (const ev of res.events) {
@@ -424,6 +432,9 @@ export default function App() {
           if (ev.involvesPlayer) {
             triggerCollisionShake(vfx, ev.playerWrongWay || ev.rivalWrongWay);
           }
+        } else if (ev.type === 'skillClash') {
+          // 両者SKILL_ACTIVE同士の相打ちクラッシュ: カメラシェイク＋ヒットストップ＋激突スパーク。
+          triggerSkillClashFx(vfx, ev.x, ev.y);
         } else if (ev.type === 'knockback') {
           if (ev.randomLaunch || ev.isAirborne) {
             sfx.knockbackLaunch(ev.seed);
@@ -580,6 +591,13 @@ export default function App() {
               blinkRef.current,
             );
           }
+          for (let ri = 0; ri < gameRef.current.rivals.length; ri++) {
+            const rivalSkills = gameRef.current.rivalSkills[ri];
+            if (!rivalSkills || !isPushThroughActive(rivalSkills)) continue;
+            const rival = gameRef.current.rivals[ri];
+            const rv = rivalVisualRefs.current[rival.id] ?? { x: rival.x, y: rival.y };
+            drawHadouAura(ctx, rv.x, rv.y, rival.facing, blinkRef.current);
+          }
           drawPickAbsorbVfx(
             ctx,
             vfxRef.current,
@@ -595,9 +613,14 @@ export default function App() {
             playerVisualRef.current.y,
             blinkRef.current,
           );
+          for (const rival of gameRef.current.rivals) {
+            const rv = rivalVisualRefs.current[rival.id] ?? { x: rival.x, y: rival.y };
+            drawRivalSkillBurst(ctx, vfxRef.current, rival.id, rv.x, rv.y, blinkRef.current);
+          }
         }
         ctx.restore();
         ctx.restore();
+        drawOffscreenTargetIndicator(ctx, gameRef.current, cam, viewW, viewH, blinkRef.current);
         applyRetroColorFilter(ctx, viewW, viewH);
       }
     }
@@ -641,12 +664,35 @@ export default function App() {
     skillUseRef.current = true;
   }, []);
 
+  // DEBUG: [T] キーで一番近いCPUの覇道威圧スキルを強制発動（相打ちクラッシュのテスト用・一時的な機能）
+  const handleDebugForceRivalSkill = useCallback(() => {
+    const g = gameRef.current;
+    if (g.phase !== 'playing' && g.phase !== 'tutorial') return;
+    const result = debugForceNearestRivalSkill(g);
+    if (!result) return;
+    gameRef.current = result.state;
+    setGame(result.state);
+    playSkillSfx(SkillType.PushThrough);
+    triggerRivalSkillActivate(
+      vfxRef.current,
+      result.rivalId,
+      SkillType.PushThrough,
+      result.rivalX,
+      result.rivalY,
+    );
+  }, []);
+
   // Keyboard: Enter/Space starts; R restarts on result; Shift uses skill
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !e.repeat) {
         e.preventDefault();
         handleUseSkill();
+        return;
+      }
+      if (e.code === 'KeyT' && !e.repeat) {
+        e.preventDefault();
+        handleDebugForceRivalSkill();
         return;
       }
       if (e.code === 'Enter' || e.code === 'Space') {
@@ -662,7 +708,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [beginGame, resetGame, handleUseSkill]);
+  }, [beginGame, resetGame, handleUseSkill, handleDebugForceRivalSkill]);
 
   useEffect(() => {
     loadBreakRoomBackground();

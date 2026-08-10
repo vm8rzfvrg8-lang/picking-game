@@ -61,6 +61,8 @@ export interface PopText {
   color: string;
   /** When set, color follows combo palette (incl. rainbow for ≥5). */
   comboLevel?: number;
+  /** Font size override in px (defaults to the standard 9px pop text size). */
+  fontPx?: number;
 }
 
 export interface TrailMark {
@@ -145,6 +147,8 @@ export interface VfxState {
   orbTrailSparks: OrbTrailSpark[];
   harvestFeedbacks: HarvestFeedback[];
   skillBurst: SkillBurstState | null;
+  /** CPU（ライバル）版のスキル発動バースト。rival.id をキーに複数同時発動を許容する。 */
+  rivalSkillBursts: Map<number, SkillBurstState>;
   knockbackBursts: KnockbackBurstFx[];
   /** 無双疾走 — 残像・衝撃波・到着演出 */
   musouTrail: MusouTrailState;
@@ -154,6 +158,8 @@ export interface VfxState {
   shakeDuration: number;
   shakeMag: number;
   ambientAcc: number;
+  /** 相打ちクラッシュ演出のヒットストップ残り時間（ms）。App.tsxのメインループがこの値を見てdtMsを凍結する。 */
+  hitStopMs: number;
 }
 
 export function createVfx(): VfxState {
@@ -166,6 +172,7 @@ export function createVfx(): VfxState {
     orbTrailSparks: [],
     harvestFeedbacks: [],
     skillBurst: null,
+    rivalSkillBursts: new Map(),
     knockbackBursts: [],
     musouTrail: createMusouTrailState(),
     jamLightning: null,
@@ -173,6 +180,7 @@ export function createVfx(): VfxState {
     shakeDuration: 0,
     shakeMag: 0,
     ambientAcc: 0,
+    hitStopMs: 0,
   };
 }
 
@@ -190,6 +198,7 @@ export function resetVfx(vfx: VfxState) {
   vfx.orbTrailSparks = [];
   vfx.harvestFeedbacks = [];
   vfx.skillBurst = null;
+  vfx.rivalSkillBursts.clear();
   vfx.knockbackBursts = [];
   resetMusouTrailState(ensureVfxMusouTrail(vfx));
   vfx.jamLightning = null;
@@ -197,6 +206,7 @@ export function resetVfx(vfx: VfxState) {
   vfx.shakeDuration = 0;
   vfx.shakeMag = 0;
   vfx.ambientAcc = 0;
+  vfx.hitStopMs = 0;
 }
 
 export function triggerTrailMark(
@@ -216,16 +226,7 @@ export function triggerTrailMark(
   }
 }
 
-export function triggerSkillActivate(
-  vfx: VfxState,
-  skill: SkillType,
-  gridX: number,
-  gridY: number,
-) {
-  vfx.skillBurst = createSkillBurst(skill);
-
-  const cx = gridX * TILE + TILE / 2;
-  const cy = gridY * TILE + TILE / 2;
+function skillActivateLabelAndColor(skill: SkillType): { label: string; colors: string[] } {
   const label =
     skill === SkillType.PushThrough
       ? '覇道!'
@@ -238,12 +239,52 @@ export function triggerSkillActivate(
       : skill === SkillType.JamSignal
         ? ['#a06aff', '#c89bff']
         : ['#ffe46b', '#ffaa3a'];
+  return { label, colors };
+}
+
+export function triggerSkillActivate(
+  vfx: VfxState,
+  skill: SkillType,
+  gridX: number,
+  gridY: number,
+) {
+  vfx.skillBurst = createSkillBurst(skill);
+
+  const cx = gridX * TILE + TILE / 2;
+  const cy = gridY * TILE + TILE / 2;
+  const { label, colors } = skillActivateLabelAndColor(skill);
 
   vfx.popTexts.push({
     x: cx,
     y: cy - 14,
     timer: 450,
     label,
+    color: colors[0],
+  });
+}
+
+/**
+ * CPU（ライバル）版のスキル発動演出。プレイヤーの triggerSkillActivate と同じバースト/ポップテキストを
+ * rival.id ごとに独立管理し、複数のCPUが同時にスキルを発動しても干渉しないようにする。
+ */
+export function triggerRivalSkillActivate(
+  vfx: VfxState,
+  rivalId: number,
+  skill: SkillType,
+  gridX: number,
+  gridY: number,
+) {
+  vfx.rivalSkillBursts.set(rivalId, createSkillBurst(skill));
+
+  const cx = gridX * TILE + TILE / 2;
+  const cy = gridY * TILE + TILE / 2;
+  const { label, colors } = skillActivateLabelAndColor(skill);
+
+  vfx.popTexts.push({
+    x: cx,
+    y: cy - 14,
+    timer: 450,
+    label: `CPU${label}`,
     color: colors[0],
   });
 }
@@ -291,6 +332,65 @@ export function triggerCollisionShake(vfx: VfxState, strong = false) {
   vfx.shakeDuration = strong ? 200 : 150;
   vfx.shakeMs = vfx.shakeDuration;
   vfx.shakeMag = strong ? 2.2 : 1.4;
+}
+
+/**
+ * ヒットストップ: 指定ms分、ゲーム内シミュレーションを凍結させたいことを通知する。
+ * 実際の凍結は App.tsx のメインループが hitStopMs を見て step() の呼び出しをスキップすることで行う
+ * （VFX自体は本関数の呼び出し元とは無関係にリアルタイムで再生され続ける）。
+ */
+export function triggerHitStop(vfx: VfxState, ms: number) {
+  vfx.hitStopMs = Math.max(vfx.hitStopMs, ms);
+}
+
+/**
+ * 相打ちクラッシュ（両者SKILL_ACTIVE衝突）の演出一式。
+ * カメラシェイク＋ヒットストップ＋激突スパークをまとめてトリガーする。
+ */
+export function triggerSkillClashFx(vfx: VfxState, gx: number, gy: number) {
+  const cx = gx * TILE + TILE / 2;
+  const cy = gy * TILE + TILE / 2;
+
+  vfx.shakeDuration = 260;
+  vfx.shakeMs = vfx.shakeDuration;
+  vfx.shakeMag = 5.5;
+
+  triggerHitStop(vfx, 100);
+
+  for (let i = 0; i < 28; i++) {
+    const ang = Math.random() * Math.PI * 2;
+    const spd = 70 + Math.random() * 180;
+    const roll = Math.random();
+    vfx.particles.push({
+      x: cx,
+      y: cy,
+      vx: Math.cos(ang) * spd,
+      vy: Math.sin(ang) * spd,
+      life: 260 + Math.random() * 260,
+      maxLife: 520,
+      color: roll < 0.34 ? '#ffffff' : roll < 0.67 ? '#ffe46b' : '#ff5a5a',
+      size: 2 + Math.random() * 2.5,
+      gravity: 30,
+    });
+  }
+
+  vfx.knockbackBursts.push({
+    x: cx,
+    y: cy,
+    dirX: 0,
+    dirY: 0,
+    timer: 480,
+    maxTimer: 480,
+    seed: Math.floor(Math.random() * 10000),
+  });
+
+  vfx.popTexts.push({
+    x: cx,
+    y: cy - 20,
+    timer: 500,
+    label: 'CRASH!!',
+    color: '#ffffff',
+  });
 }
 
 /** Placeholder VFX hook for generic knockback launch (shockwave + dust). */
@@ -362,19 +462,12 @@ export function triggerComboPop(
 
   vfx.popTexts.push({
     x: cx,
-    y: cy - 22,
+    y: cy - 28,
     timer: 900,
     label: `${combo} COMBO!`,
     color,
     comboLevel: combo,
-  });
-  vfx.popTexts.push({
-    x: cx,
-    y: cy - 36,
-    timer: 750,
-    label: combo >= 5 ? 'ZONE!' : 'SPEED UP!',
-    color,
-    comboLevel: combo,
+    fontPx: 13,
   });
 
   const particleColors =
@@ -700,10 +793,18 @@ export function updateVfx(
   }
 
   if (vfx.shakeMs > 0) vfx.shakeMs = Math.max(0, vfx.shakeMs - dtMs);
+  if (vfx.hitStopMs > 0) vfx.hitStopMs = Math.max(0, vfx.hitStopMs - dtMs);
 
   if (vfx.skillBurst) {
     vfx.skillBurst.timer -= dtMs;
     if (vfx.skillBurst.timer <= 0) vfx.skillBurst = null;
+  }
+
+  if (vfx.rivalSkillBursts.size > 0) {
+    for (const [rivalId, burst] of vfx.rivalSkillBursts) {
+      burst.timer -= dtMs;
+      if (burst.timer <= 0) vfx.rivalSkillBursts.delete(rivalId);
+    }
   }
 
   vfx.knockbackBursts = vfx.knockbackBursts
@@ -876,12 +977,14 @@ export function drawVfx(ctx: CanvasRenderingContext2D, vfx: VfxState, cull?: imp
       t.comboLevel != null
         ? getComboCanvasColor(t.comboLevel, performance.now() / 1000)
         : t.color;
+    const fontPx = t.fontPx ?? 9;
+    const shadowOffset = Math.max(1, Math.round(fontPx / 9));
     ctx.save();
     ctx.globalAlpha = a;
-    ctx.font = 'bold 9px "Press Start 2P", monospace';
+    ctx.font = `bold ${fontPx}px "Press Start 2P", monospace`;
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(0,0,0,0.6)';
-    ctx.fillText(t.label, t.x + 1, t.y + 1);
+    ctx.fillText(t.label, t.x + shadowOffset, t.y + shadowOffset);
     ctx.fillStyle = fillColor;
     ctx.fillText(t.label, t.x, t.y);
     ctx.restore();
@@ -1161,6 +1264,28 @@ export function drawSkillBurst(
     burst.skill,
     playerGridX,
     playerGridY,
+    skillBurstProgress(burst),
+    skillBurstAlpha(burst),
+    blink,
+  );
+}
+
+/** Draw a CPU（ライバル）'s skill burst (call with the rival's live grid position). */
+export function drawRivalSkillBurst(
+  ctx: CanvasRenderingContext2D,
+  vfx: VfxState,
+  rivalId: number,
+  rivalGridX: number,
+  rivalGridY: number,
+  blink: number,
+) {
+  const burst = vfx.rivalSkillBursts.get(rivalId);
+  if (!burst) return;
+  drawSkillBurstEffect(
+    ctx,
+    burst.skill,
+    rivalGridX,
+    rivalGridY,
     skillBurstProgress(burst),
     skillBurstAlpha(burst),
     blink,

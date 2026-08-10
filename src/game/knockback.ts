@@ -31,6 +31,8 @@ export interface KnockbackState {
   /** Snap to this cell when motion completes (random knockback landing). */
   snapTargetX?: number;
   snapTargetY?: number;
+  /** Override the post-landing stun duration (ms); defaults to AIRBORNE_LANDING_STUN_MS. */
+  landingStunMs?: number;
 }
 
 export interface KnockbackVisualOpts {
@@ -276,9 +278,10 @@ export function tickKnockbackEntity(
 
   if (!isKnockbackMoving(knockback)) {
     const landedAirborne = isAirborne;
+    const customLandingStun = knockback.landingStunMs;
     knockback = null;
     if (landedAirborne) {
-      stun = AIRBORNE_LANDING_STUN_MS;
+      stun = customLandingStun ?? AIRBORNE_LANDING_STUN_MS;
     }
   }
 

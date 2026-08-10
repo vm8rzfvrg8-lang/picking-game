@@ -1,5 +1,6 @@
 import type { Direction } from './constants';
 import type { SkillType } from './skills';
+import type { HitType } from './combat';
 
 export type GameEvent =
   | { type: 'move'; who: 'player' | 'rival'; fromX: number; fromY: number; dir: Direction }
@@ -20,8 +21,14 @@ export type GameEvent =
       rivalPushed: boolean;
       knockbackSeedA: number;
       knockbackSeedB: number;
+      /** 攻撃属性の分類（未設定 = 通常のBUMP扱い）。 */
+      hitType?: HitType;
+      /** 両者SKILL_ACTIVE同士の相打ちクラッシュ（大演出トリガー）。 */
+      crash?: boolean;
     }
   | { type: 'skillUsed'; skill: SkillType }
+  /** 両者SKILL_ACTIVE同士の相打ちクラッシュ発生位置。カメラシェイク/ヒットストップ/スパークのトリガー用。 */
+  | { type: 'skillClash'; x: number; y: number }
   | { type: 'yield'; who: 'player' | 'rival' }
   | { type: 'win' }
   | { type: 'lose' }
