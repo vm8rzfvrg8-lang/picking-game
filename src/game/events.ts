@@ -65,7 +65,9 @@ export type GameEvent =
     }
   | { type: 'musouStep'; x: number; y: number }
   | { type: 'musouComplete'; x: number; y: number }
-  | { type: 'jamSignal'; x: number; y: number; radius: number };
+  | { type: 'jamSignal'; x: number; y: number; radius: number }
+  /** 「大きい」空中ノックバック（波動威圧/無双着地衝撃波/相打ちクラッシュ）が着地した瞬間。 */
+  | { type: 'airborneLanding'; who: 'player' | 'rival'; rivalId?: number; x: number; y: number };
 
 export interface StepResult {
   state: import('./constants').GameState;

@@ -61,10 +61,13 @@ import {
   drawTrailMarks,
   drawSkillBurst,
   getHarvestCharacterFx,
+  getLandingSquash,
   getShakeOffset,
   resetVfx,
   triggerCollisionShake,
+  triggerHitStop,
   triggerKnockbackFx,
+  triggerKnockbackLandingFx,
   triggerKnockbackWallFx,
   triggerComboPop,
   triggerGoalUnlock,
@@ -469,12 +472,16 @@ export default function App() {
           if (ev.randomLaunch || ev.isAirborne) {
             sfx.knockbackLaunch(ev.seed);
             triggerKnockbackFx(vfx, ev.x, ev.y, ev.dirX, ev.dirY, ev.seed);
+            // 波動威圧・無双着地衝撃波の被弾時にも短めのヒットストップを入れる（相打ちクラッシュの100msより短い）。
+            triggerHitStop(vfx, 50);
             if (isMusouRunning(res.state)) {
               triggerMusouHitShockwave(vfx, ev.x, ev.y);
             }
           } else {
             sfx.knockbackLight(ev.seed);
           }
+        } else if (ev.type === 'airborneLanding') {
+          triggerKnockbackLandingFx(vfx, ev.x, ev.y, ev.who, ev.rivalId);
         } else if (ev.type === 'musouComplete') {
           clearMusouTrail(vfx);
           playerVisualRef.current = {
@@ -890,6 +897,7 @@ function drawSmoothEntities(
 
     const rHarvest = getHarvestCharacterFx(vfx, 'rival', rival.id);
     const ry = rivalVisual.y + rHarvest.yOffsetPx / TILE;
+    const rLandingSquash = getLandingSquash(vfx, 'rival', rival.id);
 
     drawCharacterAt(
       ctx,
@@ -901,7 +909,7 @@ function drawSmoothEntities(
       'rival',
       {
         moving: rMoving,
-        squash: rMoving ? 0.92 : 1,
+        squash: rLandingSquash !== 1 ? rLandingSquash : rMoving ? 0.92 : 1,
         jamStun: rival.jamGuideHiddenMs > 0,
         rivalIndex: rival.id,
         knockbackFx: getKnockbackDrawFx(rival.knockback),
@@ -923,9 +931,10 @@ function drawSmoothEntities(
     );
   }
 
+  const pLandingSquash = getLandingSquash(vfx, 'player');
   drawCharacterAt(ctx, playerVisual.x, py, state.player.facing, blink, state.player.stun > 0, 'player', {
     moving: pMoving,
-    squash: pMoving ? 0.9 : 1,
+    squash: pLandingSquash !== 1 ? pLandingSquash : pMoving ? 0.9 : 1,
     speedBoost: isMusouActive(state) || state.pickCombo > 0,
     pushThrough: isPushThroughActive(state.skills),
     musouFade: state.musouFadeMs > 0 ? state.musouFadeMs / 600 : 0,

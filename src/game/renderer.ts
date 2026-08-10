@@ -84,8 +84,9 @@ function drawGroundShadow(
   footY: number,
   rx = 11,
   ry = 4,
+  alphaScale = 1,
 ) {
-  ctx.fillStyle = paletteAlpha(PALETTE.pixelBlack, 0.24);
+  ctx.fillStyle = paletteAlpha(PALETTE.pixelBlack, 0.24 * alphaScale);
   ctx.beginPath();
   ctx.ellipse(px(cx), px(footY), rx, ry, 0, 0, Math.PI * 2);
   ctx.fill();
@@ -941,11 +942,28 @@ function drawCharacter(
     return;
   }
 
+  // 地面の影は「高さ」に応じて縮小・薄くする（体の拡大縮小とは独立）。
+  // キャラのズームだけでは平面的に見えがちだが、影が離れて小さくなることで
+  // 「地面から離れて浮いている」という高低差の説得力が大きく増す。
+  const airborneHeightT = kbFx?.isAirborne ? Math.min(1, kbFx.liftPx / 30) : 0;
+  drawGroundShadow(
+    ctx,
+    cx,
+    gy * TILE + TILE - 3,
+    10 * (1 - airborneHeightT * 0.65),
+    3 * (1 - airborneHeightT * 0.65),
+    1 - airborneHeightT * 0.55,
+  );
+
   if (kbFx?.isAirborne) {
     const charCy = cy + oy;
     const pivotY = charCy - kbFx.liftPx;
-    ctx.translate(cx, pivotY);
+    // 回転はキャラ自身の中心を軸にする（軸が浮き上がり位置にあると不自然な弧を描いて見える）。
+    ctx.translate(cx, charCy);
     ctx.rotate(kbFx.spinRad);
+    ctx.translate(-cx, -charCy);
+    // 拡大は少し高い位置を軸にすることで「浮き上がりながら大きくなる」演出を維持する。
+    ctx.translate(cx, pivotY);
     ctx.scale(kbFx.scale, kbFx.scale);
     ctx.translate(-cx, -pivotY);
     const ringR = 12 + (Math.sin(kbFx.phase * 12) + 1) * 4;
@@ -1011,9 +1029,6 @@ function drawCharacter(
     ctx.restore();
   }
 
-  // Shadow under feet
-  drawGroundShadow(ctx, cx, gy * TILE + TILE - 3, 10, 3);
-
   // Legs under body
   ctx.fillStyle = bodyDark;
   ctx.fillRect(px(cx - 6), px(cy + 6 + oy), 4, 5);
@@ -1047,7 +1062,9 @@ function drawCharacter(
 
   // Eyes
   const ey = cy - 3 + oy;
-  if (stunned) {
+  // 空中ノックバック中も「××」の目にする（従来は着地後のスタン中のみ表示されていた）。
+  const showXEyes = stunned || kbFx?.isAirborne === true;
+  if (showXEyes) {
     ctx.strokeStyle = outline;
     ctx.lineWidth = 1.5;
     for (const ox2 of [-5, 2]) {

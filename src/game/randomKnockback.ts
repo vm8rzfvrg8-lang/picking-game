@@ -14,15 +14,21 @@ import { isWalkable } from './levelgen';
 
 export const RANDOM_KB_OUTER_RADIUS = 2;
 export const RANDOM_KB_FORCE = 2;
-export const RANDOM_KB_DURATION_MS = 540;
+/** 波動威圧ノックバックの方向バイアス: 攻撃側の正面を中心に±60°の範囲でランダム化する。 */
+export const RANDOM_KB_FORWARD_CONE_RAD = Math.PI / 3;
+// 滞空時間を長くして「吹っ飛ばされている感」を強調（旧: 540ms）。
+export const RANDOM_KB_DURATION_MS = 900;
 export const RANDOM_KB_IMMUNE_MS = 380;
-export const RANDOM_KB_PEAK_SCALE = 1.55;
-export const RANDOM_KB_LIFT_PX = 22;
+// 空中アップ演出のピーク倍率（旧: 1.55倍 → 5倍を試した結果、3倍に調整）。
+export const RANDOM_KB_PEAK_SCALE = 3;
+// 倍率調整に合わせて浮き上がる高さも調整（旧: 22px）。
+export const RANDOM_KB_LIFT_PX = 27;
 
 /** Musou arrival shockwave — 1 tile radius, 3 tile radial knockback. */
 export const MUSOU_SHOCKWAVE_RADIUS = 2;
 export const MUSOU_SHOCKWAVE_KB_DISTANCE = 5;
-export const MUSOU_SHOCKWAVE_KB_DURATION_MS = 780;
+// こちらも滞空時間を長めに（旧: 780ms）。
+export const MUSOU_SHOCKWAVE_KB_DURATION_MS = 1200;
 export const MUSOU_SHOCKWAVE_KB_IMMUNE_MS = 420;
 
 /** Outer ring of a 5×5 (Chebyshev distance exactly 2 from center). */
@@ -61,16 +67,42 @@ export function buildOccupancyCheck(state: GameState): OccupancyCheck {
   };
 }
 
+/**
+ * ランダムノックバックの着地マスを選ぶ。`forward`（攻撃側の正面ベクトル）を渡すと、
+ * その方向を中心に±RANDOM_KB_FORWARD_CONE_RAD（既定60°）の範囲に絞った上でランダムに選ぶ
+ * （「前方に押し出されつつ毎回方向が少し変わる」演出のため）。
+ * 前方の候補が全て塞がっている場合は、従来通り全方向の候補からランダムに選ぶ（フォールバック）。
+ */
 export function pickRandomLandingCell(
   grid: Tile[][],
   centerX: number,
   centerY: number,
   isOccupied: (x: number, y: number) => boolean,
+  forward?: { x: number; y: number },
 ): { x: number; y: number } | null {
   const candidates = getOuterRingCells(centerX, centerY).filter(
     ({ x, y }) => isWalkable(grid, x, y) && !isOccupied(x, y),
   );
   if (candidates.length === 0) return null;
+
+  const flen = forward ? Math.hypot(forward.x, forward.y) : 0;
+  if (flen > 1e-6) {
+    const fx = forward!.x / flen;
+    const fy = forward!.y / flen;
+    const cosThreshold = Math.cos(RANDOM_KB_FORWARD_CONE_RAD);
+    const forwardBiased = candidates.filter(({ x, y }) => {
+      const dx = x - centerX;
+      const dy = y - centerY;
+      const dlen = Math.hypot(dx, dy);
+      if (dlen < 1e-6) return false;
+      const dot = (dx / dlen) * fx + (dy / dlen) * fy;
+      return dot >= cosThreshold;
+    });
+    if (forwardBiased.length > 0) {
+      return forwardBiased[Math.floor(Math.random() * forwardBiased.length)];
+    }
+  }
+
   return candidates[Math.floor(Math.random() * candidates.length)];
 }
 
@@ -128,6 +160,8 @@ export function buildRandomKnockbackState(
     ...kb,
     snapTargetX: landX,
     snapTargetY: landY,
+    // 波動威圧などの「大きい」ランダム着地ノックバック — 着地時に土煙/シェイク/スクワッシュを再生する。
+    bigImpactLanding: true,
   };
 }
 
@@ -202,6 +236,8 @@ export function buildRadialKnockbackState(
     ...kb,
     snapTargetX: landX,
     snapTargetY: landY,
+    // 無双着地衝撃波・相打ちクラッシュ（buildCrashKnockback経由）— 着地時に大演出を再生する。
+    bigImpactLanding: true,
   };
 }
 

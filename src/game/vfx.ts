@@ -117,7 +117,7 @@ export interface AbsorbTargetLookup {
   rivals: Record<number, { x: number; y: number }>;
 }
 
-/** Brief shockwave ring when generic knockback launches. */
+/** Brief shockwave ring when generic knockback launches (or lands, via `variant: 'landing'`). */
 export interface KnockbackBurstFx {
   x: number;
   y: number;
@@ -126,6 +126,8 @@ export interface KnockbackBurstFx {
   timer: number;
   maxTimer: number;
   seed: number;
+  /** 'landing' = 着地時の平たい土煙リング（既定は発射時の丸いオレンジ衝撃波）。 */
+  variant?: 'landing';
 }
 
 export interface JamLightningFx {
@@ -146,6 +148,8 @@ export interface VfxState {
   pickAbsorbOrbs: PickAbsorbOrb[];
   orbTrailSparks: OrbTrailSpark[];
   harvestFeedbacks: HarvestFeedback[];
+  /** 空中ノックバック着地時の一瞬のスクワッシュ（潰れて戻る）演出。 */
+  landingSquashes: HarvestFeedback[];
   skillBurst: SkillBurstState | null;
   /** CPU（ライバル）版のスキル発動バースト。rival.id をキーに複数同時発動を許容する。 */
   rivalSkillBursts: Map<number, SkillBurstState>;
@@ -171,6 +175,7 @@ export function createVfx(): VfxState {
     pickAbsorbOrbs: [],
     orbTrailSparks: [],
     harvestFeedbacks: [],
+    landingSquashes: [],
     skillBurst: null,
     rivalSkillBursts: new Map(),
     knockbackBursts: [],
@@ -197,6 +202,7 @@ export function resetVfx(vfx: VfxState) {
   vfx.pickAbsorbOrbs = [];
   vfx.orbTrailSparks = [];
   vfx.harvestFeedbacks = [];
+  vfx.landingSquashes = [];
   vfx.skillBurst = null;
   vfx.rivalSkillBursts.clear();
   vfx.knockbackBursts = [];
@@ -414,19 +420,21 @@ export function triggerKnockbackFx(
     seed,
   });
   triggerCollisionShake(vfx, true);
-  for (let i = 0; i < 6; i++) {
-    const angle = Math.atan2(dirY, dirX) + (Math.random() - 0.5) * 1.2;
-    const speed = 1.4 + Math.random() * 2.2;
+  // 速度/重力は px/秒スケール（旧: 1.4〜3.6 と極端に小さく、1フレームあたり1px未満しか動かず
+  // 実質見えていなかった。他の被視認エフェクト（相打ちクラッシュ等）と同じスケールに揃える）。
+  for (let i = 0; i < 9; i++) {
+    const angle = Math.atan2(dirY, dirX) + (Math.random() - 0.5) * 1.3;
+    const speed = 60 + Math.random() * 110;
     vfx.particles.push({
       x: cx + (Math.random() - 0.5) * 8,
       y: cy + (Math.random() - 0.5) * 8,
       vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed,
-      life: 220 + Math.random() * 180,
-      maxLife: 400,
-      color: i % 2 === 0 ? 'rgba(255,220,160,0.7)' : 'rgba(255,120,80,0.55)',
-      size: 2 + Math.random() * 2,
-      gravity: 0.004,
+      vy: Math.sin(angle) * speed - 20,
+      life: 260 + Math.random() * 200,
+      maxLife: 460,
+      color: i % 2 === 0 ? 'rgba(255,220,160,0.85)' : 'rgba(255,120,80,0.7)',
+      size: 2.5 + Math.random() * 2.5,
+      gravity: 60,
     });
   }
 }
@@ -435,17 +443,19 @@ export function triggerKnockbackFx(
 export function triggerKnockbackWallFx(vfx: VfxState, gx: number, gy: number) {
   const cx = gx * TILE + TILE / 2;
   const cy = gy * TILE + TILE / 2;
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 5; i++) {
+    const ang = Math.random() * Math.PI * 2;
+    const speed = 30 + Math.random() * 55;
     vfx.particles.push({
       x: cx + (Math.random() - 0.5) * 6,
       y: cy + (Math.random() - 0.5) * 6,
-      vx: (Math.random() - 0.5) * 1.6,
-      vy: (Math.random() - 0.5) * 1.6,
-      life: 160 + Math.random() * 120,
-      maxLife: 280,
-      color: 'rgba(200,200,210,0.55)',
-      size: 2,
-      gravity: 0.003,
+      vx: Math.cos(ang) * speed,
+      vy: Math.sin(ang) * speed,
+      life: 200 + Math.random() * 150,
+      maxLife: 350,
+      color: 'rgba(210,210,220,0.75)',
+      size: 2.5,
+      gravity: 40,
     });
   }
 }
@@ -610,6 +620,89 @@ export function getHarvestCharacterFx(
   }
 
   return { yOffsetPx, flashAlpha };
+}
+
+/**
+ * 空中ノックバック着地時の縦スクワッシュ倍率（1 = 効果なし）。
+ * 素早く潰れて（0.65倍）→ 少しリバウンドして伸びて（1.08倍）→ 1に収束する。
+ */
+export function getLandingSquash(
+  vfx: VfxState,
+  who: 'player' | 'rival',
+  rivalId?: number,
+): number {
+  let squash = 1;
+  for (const fx of vfx.landingSquashes) {
+    if (fx.who !== who) continue;
+    if (who === 'rival' && fx.rivalId !== rivalId) continue;
+    const t = 1 - fx.timer / fx.maxTimer;
+    let s: number;
+    if (t < 0.22) {
+      s = 1 - 0.35 * (t / 0.22);
+    } else if (t < 0.55) {
+      s = 0.65 + 0.43 * ((t - 0.22) / 0.33);
+    } else {
+      s = 1.08 - 0.08 * ((t - 0.55) / 0.45);
+    }
+    // 複数重なった場合は最も潰れている（変化が大きい）方を優先する。
+    if (Math.abs(s - 1) > Math.abs(squash - 1)) squash = s;
+  }
+  return squash;
+}
+
+const LANDING_SQUASH_MS = 260;
+
+/**
+ * 「大きい」空中ノックバック（波動威圧・無双着地衝撃波・相打ちクラッシュ）の着地演出。
+ * 土煙パーティクル＋控えめなカメラシェイク＋着地スクワッシュをまとめてトリガーする
+ * （発射時の衝撃波エフェクトより控えめに、着地の「重み」を出すのが目的）。
+ */
+export function triggerKnockbackLandingFx(
+  vfx: VfxState,
+  gx: number,
+  gy: number,
+  who: 'player' | 'rival',
+  rivalId?: number,
+) {
+  const cx = gx * TILE + TILE / 2;
+  const cy = gy * TILE + TILE - 4;
+
+  vfx.landingSquashes.push({ timer: LANDING_SQUASH_MS, maxTimer: LANDING_SQUASH_MS, who, rivalId });
+
+  vfx.shakeDuration = Math.max(vfx.shakeDuration, 140);
+  vfx.shakeMs = Math.max(vfx.shakeMs, vfx.shakeDuration);
+  vfx.shakeMag = Math.max(vfx.shakeMag, 1.6);
+
+  // 平たい土煙リング（発射時の丸いオレンジ衝撃波とは別の見た目でdrawVfx側が描く）。一回り大きく。
+  vfx.knockbackBursts.push({
+    x: cx,
+    y: cy,
+    dirX: 0,
+    dirY: 0,
+    timer: 420,
+    maxTimer: 420,
+    seed: Math.floor(Math.random() * 10000),
+    variant: 'landing',
+  });
+
+  // 速度/重力は px/秒スケール（旧: 1.2〜3.4 と極端に小さく実質見えなかった）。
+  // 着地の衝撃なので特定方向に偏らせず、全方位に土煙が飛び散るようにする。
+  // 粒を大きく・多くして、着地の土煙がひと目でわかるようにする。
+  for (let i = 0; i < 20; i++) {
+    const ang = Math.random() * Math.PI * 2;
+    const speed = 45 + Math.random() * 85;
+    vfx.particles.push({
+      x: cx + (Math.random() - 0.5) * 10,
+      y: cy,
+      vx: Math.cos(ang) * speed,
+      vy: Math.sin(ang) * speed * 0.45 - 25,
+      life: 340 + Math.random() * 260,
+      maxLife: 600,
+      color: i % 2 === 0 ? 'rgba(214,198,168,0.85)' : 'rgba(178,163,138,0.7)',
+      size: 4 + Math.random() * 4,
+      gravity: 70,
+    });
+  }
 }
 
 export function triggerPickComplete(
@@ -855,6 +948,11 @@ export function updateVfx(
     return g.timer > 0;
   });
 
+  compactInPlace(vfx.landingSquashes, (g) => {
+    g.timer -= dtMs;
+    return g.timer > 0;
+  });
+
   compactInPlace(vfx.orbTrailSparks, (s) => {
     s.life -= dtMs;
     return s.life > 0;
@@ -984,6 +1082,22 @@ export function drawVfx(ctx: CanvasRenderingContext2D, vfx: VfxState, cull?: imp
 
   for (const burst of vfx.knockbackBursts) {
     const t = 1 - burst.timer / burst.maxTimer;
+    if (burst.variant === 'landing') {
+      // 着地の衝撃波: 地面に張り付く平たい楕円リング（土煙色）で「重み」を表現する。一回り大きく。
+      const radius = 8 + t * 30;
+      const alpha = (1 - t) * 0.55;
+      ctx.strokeStyle = `rgba(200, 180, 140, ${alpha})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(burst.x, burst.y, radius, radius * 0.4, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(240, 230, 205, ${alpha * 0.65})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(burst.x, burst.y, radius * 0.55, radius * 0.55 * 0.4, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      continue;
+    }
     const radius = 6 + t * 22;
     const alpha = (1 - t) * 0.55;
     ctx.strokeStyle = `rgba(255, 180, 90, ${alpha})`;

@@ -38,7 +38,7 @@ import {
 } from './combo';
 import { registerFinish } from './result';
 import type { GameEvent, StepResult } from './events';
-import { completeMusouRun, createInitialSkills, isPushThroughActive, isSuperSpeedActive, isMusouRunning, tickSkills, useSkill, SkillType, SKILL_JAM_RADIUS, SKILL_JAM_CONFUSED_STOP_CHANCE } from './skills';
+import { completeMusouRun, createInitialSkills, facingToVector, isPushThroughActive, isSuperSpeedActive, isMusouRunning, tickSkills, useSkill, SkillType, SKILL_JAM_RADIUS, SKILL_JAM_CONFUSED_STOP_CHANCE } from './skills';
 import {
   buildOccupancyCheck,
   buildRadialKnockbackState,
@@ -914,8 +914,8 @@ function allOccupiers(state: GameState): { x: number; y: number }[] {
 
 /** 相打ちクラッシュ: 通常ノックバックの約2〜3倍の距離。 */
 const SKILL_CRASH_KB_DISTANCE = 6;
-/** 相打ちクラッシュ: 滞空時間も通常より長め（演出のため）。 */
-const SKILL_CRASH_KB_DURATION_MS = 900;
+/** 相打ちクラッシュ: 滞空時間も通常より長め（演出のため。旧: 900ms）。 */
+const SKILL_CRASH_KB_DURATION_MS = 1400;
 /** 相打ちクラッシュ: 着地後スタンも通常の空中着地(1000ms)より長く設定。 */
 const SKILL_CRASH_LANDING_STUN_MS = 1800;
 
@@ -1143,6 +1143,7 @@ function applyCollision(
       rival.y,
       { kind: 'rival', id: rival.id },
       events,
+      facingToVector(player.facing),
     );
     rivals = s.rivals;
     rival = rivals[rivalIndex];
@@ -1224,6 +1225,7 @@ function applyCollision(
       rival.y,
       { kind: 'rival', id: rival.id },
       events,
+      facingToVector(player.facing),
     );
     rivals = s.rivals;
     rival = rivals[rivalIndex];
@@ -2127,6 +2129,9 @@ export function step(state: GameState, input: Input, dtMs: number): StepResult {
       if (tick.hitWall) {
         events.push({ type: 'knockbackWallHit', who: 'player', x: tick.x, y: tick.y });
       }
+      if (tick.landedAirborne && tick.bigImpactLanding) {
+        events.push({ type: 'airborneLanding', who: 'player', x: tick.x, y: tick.y });
+      }
     } else {
       s.player = { ...s.player, stun: Math.max(0, s.player.stun - dtMs) };
     }
@@ -2329,6 +2334,9 @@ function stepOneRival(
         x: tick.x,
         y: tick.y,
       });
+    }
+    if (tick.landedAirborne && tick.bigImpactLanding) {
+      events.push({ type: 'airborneLanding', who: 'rival', rivalId: r.id, x: tick.x, y: tick.y });
     }
     return { rival: r, collision, attemptDir, rivalRivalCollision: null };
   }

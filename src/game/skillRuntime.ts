@@ -77,10 +77,15 @@ function applyRandomKnockbackToTarget(
   centerY: number,
   target: KnockbackTarget,
   events: GameEvent[],
+  forward?: { x: number; y: number },
 ): GameState {
   const isOccupied = buildOccupancyCheck(state);
-  const landing = pickRandomLandingCell(state.grid, centerX, centerY, (x, y) =>
-    isOccupied(x, y, target),
+  const landing = pickRandomLandingCell(
+    state.grid,
+    centerX,
+    centerY,
+    (x, y) => isOccupied(x, y, target),
+    forward,
   );
   if (!landing) return state;
 
@@ -317,12 +322,14 @@ export function stepMusouRun(state: GameState, dtMs: number, events: GameEvent[]
 
     const rivalIdx = findRivalAt(s, next.x, next.y);
     if (rivalIdx != null && canReceiveRandomKnockback(s.rivals[rivalIdx])) {
+      const dashForward = facingToVector(FACING_FROM_DIR[dir]);
       s = applyRandomKnockbackToTarget(
         s,
         next.x,
         next.y,
         { kind: 'rival', id: s.rivals[rivalIdx].id },
         events,
+        dashForward,
       );
     }
 
@@ -359,13 +366,21 @@ export function stepHadouEffects(state: GameState, events: GameEvent[]): GameSta
   const px = state.player.x;
   const py = state.player.y;
   const facing = state.player.facing;
+  const forward = facingToVector(facing);
   let s = state;
 
   for (let i = 0; i < s.rivals.length; i++) {
     const rival = s.rivals[i];
     if (!isInHadouArc(px, py, facing, rival.x, rival.y)) continue;
     if (!canReceiveRandomKnockback(rival)) continue;
-    s = applyRandomKnockbackToTarget(s, rival.x, rival.y, { kind: 'rival', id: rival.id }, events);
+    s = applyRandomKnockbackToTarget(
+      s,
+      rival.x,
+      rival.y,
+      { kind: 'rival', id: rival.id },
+      events,
+      forward,
+    );
   }
 
   let trapsChanged = false;
@@ -400,10 +415,11 @@ export function stepRivalHadouEffects(
   const rx = rival.x;
   const ry = rival.y;
   const facing = rival.facing;
+  const forward = facingToVector(facing);
   let s = state;
 
   if (isInHadouArc(rx, ry, facing, s.player.x, s.player.y) && canReceiveRandomKnockback(s.player)) {
-    s = applyRandomKnockbackToTarget(s, s.player.x, s.player.y, { kind: 'player' }, events);
+    s = applyRandomKnockbackToTarget(s, s.player.x, s.player.y, { kind: 'player' }, events, forward);
   }
 
   for (let i = 0; i < s.rivals.length; i++) {
@@ -411,7 +427,14 @@ export function stepRivalHadouEffects(
     const other = s.rivals[i];
     if (!isInHadouArc(rx, ry, facing, other.x, other.y)) continue;
     if (!canReceiveRandomKnockback(other)) continue;
-    s = applyRandomKnockbackToTarget(s, other.x, other.y, { kind: 'rival', id: other.id }, events);
+    s = applyRandomKnockbackToTarget(
+      s,
+      other.x,
+      other.y,
+      { kind: 'rival', id: other.id },
+      events,
+      forward,
+    );
   }
 
   let trapsChanged = false;

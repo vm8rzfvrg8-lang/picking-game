@@ -33,6 +33,8 @@ export interface KnockbackState {
   snapTargetY?: number;
   /** Override the post-landing stun duration (ms); defaults to AIRBORNE_LANDING_STUN_MS. */
   landingStunMs?: number;
+  /** True = trigger the big landing FX (dust + shake + squash) when this knockback lands. */
+  bigImpactLanding?: boolean;
 }
 
 export interface KnockbackVisualOpts {
@@ -108,21 +110,40 @@ function resolvePeakScale(kb: KnockbackState): number {
   return kb.peakScale ?? airbornePeakScale(kb.seed);
 }
 
-/** Scale arc: 1.0 → peak at mid-flight → 1.0 on landing. Visual only. */
-export function getAirborneVisualScale(kb: KnockbackState): number {
-  if (!isKnockbackMoving(kb)) return 1;
-  const t = getKnockbackMotionProgress(kb);
-  const peak = resolvePeakScale(kb);
-  if (t <= 0.5) return 1 + (peak - 1) * (t / 0.5);
-  return peak - (peak - 1) * ((t - 0.5) / 0.5);
+/** Flight progress (0→1) at which the initial "pop" zoom-in finishes. */
+const AIRBORNE_POP_END = 0.18;
+/** Flight progress (0→1) at which the peak hold ends and the landing drop begins. */
+const AIRBORNE_HOLD_END = 0.72;
+
+/**
+ * 滞空アーチの進行度を 0→1→(hold)→0 で返す（スケール・浮き上がりの両方で共有）。
+ * 打ち上げ直後は素早く（easeOutCubic）ピークまで到達し、中盤はピーク付近をホールドして
+ * 「滞空している」印象を強め、着地直前は加速しながら（easeInQuad）落ちる。
+ */
+function airborneArcT(t: number): number {
+  if (t <= AIRBORNE_POP_END) {
+    const p = t / AIRBORNE_POP_END;
+    return 1 - Math.pow(1 - p, 3);
+  }
+  if (t <= AIRBORNE_HOLD_END) return 1;
+  const p = (t - AIRBORNE_HOLD_END) / (1 - AIRBORNE_HOLD_END);
+  return 1 - p * p;
 }
 
-/** Parabolic lift in pixels — visual only, does not affect collision. */
+/** Scale arc: 1.0 → 素早くpeakへ → peak付近をホールド → 加速しながら1.0で着地。Visual only. */
+export function getAirborneVisualScale(kb: KnockbackState): number {
+  if (!isKnockbackMoving(kb)) return 1;
+  const arc = airborneArcT(getKnockbackMotionProgress(kb));
+  const peak = resolvePeakScale(kb);
+  return 1 + (peak - 1) * arc;
+}
+
+/** Lift in pixels — スケールと同じ滞空アーチを共有し、浮き上がりと拡大が同期する。Visual only. */
 export function getAirborneVisualLiftPx(kb: KnockbackState): number {
   if (!isKnockbackMoving(kb)) return 0;
-  const t = getKnockbackMotionProgress(kb);
+  const arc = airborneArcT(getKnockbackMotionProgress(kb));
   const maxLift = kb.liftPx ?? 20;
-  return Math.sin(t * Math.PI) * maxLift;
+  return maxLift * arc;
 }
 
 /** Fast roll rotation in radians — visual only. */
@@ -173,6 +194,10 @@ export interface KnockbackTickResult {
   knockback: KnockbackState | null;
   stun: number;
   hitWall: boolean;
+  /** True only on the frame an airborne knockback finishes (landed on the ground). */
+  landedAirborne: boolean;
+  /** True when `landedAirborne` should also trigger the big landing FX (dust/shake/squash). */
+  bigImpactLanding: boolean;
 }
 
 function tryStepCell(
@@ -208,12 +233,14 @@ export function tickKnockbackEntity(
 
   if (!knockback) {
     stun = Math.max(0, stun - dtMs);
-    return { x, y, knockback: null, stun, hitWall };
+    return { x, y, knockback: null, stun, hitWall, landedAirborne: false, bigImpactLanding: false };
   }
 
   knockback = { ...knockback };
   const isAirborne = knockback.isAirborne;
-  knockback.fxPhase += dtMs * (isAirborne ? 0.048 : 0.008);
+  // 空中回転速度: 滞空時間を伸ばした分（旧540ms比で約1.7倍）、総回転数が増えすぎないよう
+  // レートを比例して下げ、以前と同程度の回転数に収める（旧: 0.048）。
+  knockback.fxPhase += dtMs * (isAirborne ? 0.029 : 0.008);
   knockback.stunMs = Math.max(0, knockback.stunMs - dtMs);
 
   if (isAirborne) {
@@ -276,8 +303,11 @@ export function tickKnockbackEntity(
     }
   }
 
+  let landedAirborne = false;
+  let bigImpactLanding = false;
   if (!isKnockbackMoving(knockback)) {
-    const landedAirborne = isAirborne;
+    landedAirborne = isAirborne;
+    bigImpactLanding = isAirborne && knockback.bigImpactLanding === true;
     const customLandingStun = knockback.landingStunMs;
     knockback = null;
     if (landedAirborne) {
@@ -285,5 +315,5 @@ export function tickKnockbackEntity(
     }
   }
 
-  return { x, y, knockback, stun, hitWall };
+  return { x, y, knockback, stun, hitWall, landedAirborne, bigImpactLanding };
 }
