@@ -44,6 +44,7 @@ export function ResultOverlay({ game, onRestart }: Props) {
 
       <div className="result-dialog">
         <header className="result-header">
+          <p className="result-report-label">本日の作業実績報告書</p>
           <p id="result-title" className="result-title" style={{ color: rankColor }}>
             {won ? 'GOAL!' : 'RACE OVER'}
           </p>
@@ -51,7 +52,7 @@ export function ResultOverlay({ game, onRestart }: Props) {
 
         <dl className="result-stats">
           <div className="result-stat">
-            <dt>Rank</dt>
+            <dt>本日の着順</dt>
             <dd>
               <span className="result-stat-value result-stat-value--rank" style={{ color: rankColor }}>
                 {formatRankLabel(rank)}
@@ -59,14 +60,23 @@ export function ResultOverlay({ game, onRestart }: Props) {
             </dd>
           </div>
           <div className="result-stat">
-            <dt>Max Combo</dt>
+            <dt>最大連続ピック</dt>
             <dd>
               <span className="result-stat-value result-stat-value--combo">{comboDisplay}</span>
               <span className="result-stat-unit">COMBO</span>
             </dd>
           </div>
+          <div className="result-stat">
+            <dt>ヒヤリハット</dt>
+            <dd>
+              <span className="result-stat-value result-stat-value--nearmiss">
+                {game.playerNearMissCount}
+              </span>
+              <span className="result-stat-unit">件</span>
+            </dd>
+          </div>
           <div className="result-stat result-stat--coins">
-            <dt>Coins</dt>
+            <dt>日当ボーナス</dt>
             <dd>
               <span className="result-coin-icon" aria-hidden>
                 ◎

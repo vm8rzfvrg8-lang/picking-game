@@ -213,6 +213,8 @@ export interface GameState {
   lastPickSuccessElapsed: number;
   /** Highest pickCombo reached this race (HUD / floater peak). */
   maxPickCombo: number;
+  /** プレイヤーが関わった衝突（＝作業中の「ヒヤリハット」）の回数。リザルト画面の実績表示用。 */
+  playerNearMissCount: number;
   /** Racers that crossed the goal line, in finish order. */
   finishOrder: Array<{ kind: 'player' } | { kind: 'rival'; id: number }>;
   /** Map-placed traps (banana peels, etc.). */

@@ -256,6 +256,7 @@ export function newGame(
     pickCombo: 0,
     lastPickSuccessElapsed: -1,
     maxPickCombo: 0,
+    playerNearMissCount: 0,
     finishOrder: [],
     traps,
     musouRunPath: null,
@@ -895,6 +896,8 @@ function finishCollisionFx(
     y: (player.y + rival.y) / 2 + 0.5,
   };
   s.lastCollisionElapsed = s.elapsed;
+  // 「ヒヤリハット」実績用: プレイヤーが関わった衝突は種類を問わずカウントする。
+  s.playerNearMissCount += 1;
   events.push({
     type: 'collision',
     involvesPlayer: true,
