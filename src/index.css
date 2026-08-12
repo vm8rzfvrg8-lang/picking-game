@@ -340,8 +340,7 @@ body {
   touch-action: none;
 }
 
-.game-controls-overlay .mobile-controls--docked,
-.game-controls-overlay .skill-button--docked {
+.game-controls-overlay .mobile-controls--docked {
   border-radius: 0.875rem;
   background: rgba(8, 12, 28, 0.55);
   backdrop-filter: blur(6px);
@@ -355,6 +354,13 @@ body {
   background: transparent;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
+  padding: 0;
+  box-shadow: none;
+}
+
+/* スキルボタンの半透明グレー角丸コンテナは廃止し、丸ボタン自体の色・発光のみで視認性を確保する。 */
+.game-controls-skill.game-controls-overlay {
+  background: transparent;
   padding: 0;
   box-shadow: none;
 }

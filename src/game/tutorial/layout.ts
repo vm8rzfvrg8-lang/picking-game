@@ -1,5 +1,5 @@
 import type { GameState } from '../engine';
-import { SkillType, fillSkillGauge } from '../skills';
+import { SkillType, fillPlayerSkillGauge } from '../skills';
 import type { Direction } from '../constants';
 import { setPrimaryRival } from '../constants';
 import { isShelf, isWalkable, MAIN_AISLE_Y_BOTTOM, MAIN_AISLE_Y_TOP, shelfLocationKey } from '../levelgen';
@@ -100,7 +100,7 @@ function configureStep5SuperSpeed(state: GameState): GameState {
       isPicking: false,
       pickProgress: 0,
       selectedSkill: SkillType.SuperSpeed,
-      skills: fillSkillGauge(state.skills),
+      skills: fillPlayerSkillGauge(state.skills, SkillType.SuperSpeed),
       tutorialSubStep: 1,
       tutorialReachCell: null,
       tutorialRivalBlock: false,
@@ -138,7 +138,7 @@ function configureStep5PushThrough(state: GameState): GameState {
       isPicking: false,
       pickProgress: 0,
       selectedSkill: SkillType.PushThrough,
-      skills: fillSkillGauge(state.skills),
+      skills: fillPlayerSkillGauge(state.skills, SkillType.PushThrough),
       tutorialSubStep: 2,
       tutorialReachCell: { ...TUTORIAL_STEP5_REACH },
       tutorialRivalBlock: true,
@@ -194,7 +194,7 @@ function configureStep5JamSignal(state: GameState): GameState {
       isPicking: false,
       pickProgress: 0,
       selectedSkill: SkillType.JamSignal,
-      skills: fillSkillGauge(state.skills),
+      skills: fillPlayerSkillGauge(state.skills, SkillType.JamSignal),
       tutorialSubStep: 3,
       tutorialReachCell: null,
       tutorialRivalBlock: false,

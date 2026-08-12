@@ -53,6 +53,23 @@ export interface SkillState {
   activeRemainingMs: number;
 }
 
+/**
+ * プレイヤー用のスキル状態。3種のゲージは並行して独立に溜まるが、
+ * 「発動中（activeId/activeRemainingMs）」はプレイヤー全体で1つだけ（案A）。
+ */
+export interface PlayerSkillsState {
+  gauges: Record<SkillType, number>;
+  activeId: SkillType | null;
+  activeRemainingMs: number;
+}
+
+/** isXxxActive系の判定に必要な最小限のフィールドのみを要求する構造的インターフェース。
+ * SkillState（CPU用）・PlayerSkillsState（プレイヤー用）のどちらでも渡せる。 */
+interface ActiveSkillHolder {
+  activeId: SkillType | null;
+  activeRemainingMs: number;
+}
+
 export const SKILL_GAUGE_FILL_MS = 10000;
 export const SKILL_MUSOU_SPEED_MULT = 3;
 export const SKILL_HADOU_SPEED_MULT = 1.3;
@@ -74,11 +91,24 @@ export function createInitialSkills(): SkillState {
   return { gaugeMs: 0, activeId: null, activeRemainingMs: 0 };
 }
 
+/** プレイヤー用: 3種のゲージがすべて0の初期状態。 */
+export function createInitialPlayerSkills(): PlayerSkillsState {
+  return {
+    gauges: {
+      [SkillType.SuperSpeed]: 0,
+      [SkillType.PushThrough]: 0,
+      [SkillType.JamSignal]: 0,
+    },
+    activeId: null,
+    activeRemainingMs: 0,
+  };
+}
+
 export function getSkillDefinition(type: SkillType): SkillDefinition {
   return SKILL_DEFINITIONS[type];
 }
 
-export function getActiveSkillDuration(skills: SkillState): number {
+export function getActiveSkillDuration(skills: ActiveSkillHolder): number {
   if (!skills.activeId) return 0;
   return SKILL_DEFINITIONS[skills.activeId].durationMs;
 }
@@ -94,35 +124,54 @@ export function isMusouActive(state: GameState): boolean {
   );
 }
 
-export function isSuperSpeedActive(skills: SkillState, state?: GameState): boolean {
+export function isSuperSpeedActive(skills: ActiveSkillHolder, state?: GameState): boolean {
   if (state && isMusouActive(state)) return true;
   return skills.activeId === SkillType.SuperSpeed && skills.activeRemainingMs > 0;
 }
 
-export function isPushThroughActive(skills: SkillState): boolean {
+export function isPushThroughActive(skills: ActiveSkillHolder): boolean {
   return skills.activeId === SkillType.PushThrough && skills.activeRemainingMs > 0;
 }
 
 /** @deprecated Use isSuperSpeedActive */
-export function isSpeedBoostActive(skills: SkillState): boolean {
+export function isSpeedBoostActive(skills: ActiveSkillHolder): boolean {
   return isSuperSpeedActive(skills);
 }
 
-export function getSkillGaugeRatio(skills: SkillState): number {
-  return Math.min(1, skills.gaugeMs / SKILL_GAUGE_FILL_MS);
+/** プレイヤー用: 指定したスキルタイプ自身のゲージ比率（0〜1）。 */
+export function getSkillGaugeRatio(type: SkillType, skills: PlayerSkillsState): number {
+  return Math.min(1, skills.gauges[type] / SKILL_GAUGE_FILL_MS);
 }
 
-export function isSkillEffectActive(skills: SkillState, state?: GameState): boolean {
+export function isSkillEffectActive(skills: ActiveSkillHolder, state?: GameState): boolean {
   if (state && isMusouActive(state)) return true;
   return skills.activeRemainingMs > 0;
 }
 
-export function isSkillReady(skills: SkillState, state?: GameState): boolean {
-  if (state && isMusouRunning(state)) return false;
-  return skills.gaugeMs >= SKILL_GAUGE_FILL_MS && !isSkillEffectActive(skills, state);
+/**
+ * プレイヤー用: 指定したスキル自身が今まさに発動中かどうか（他のスキルが発動中でも false）。
+ * 表示用（ボタンの見た目）に使う。発動可否の判定には isSkillReady / isSkillEffectActive を使う。
+ */
+export function isSkillEffectActiveFor(
+  type: SkillType,
+  skills: ActiveSkillHolder,
+  state?: GameState,
+): boolean {
+  if (type === SkillType.SuperSpeed && state && isMusouActive(state)) return true;
+  return skills.activeId === type && skills.activeRemainingMs > 0;
 }
 
-export function getPlayerMoveCooldown(baseCooldownMs: number, skills: SkillState, state: GameState): number {
+/**
+ * プレイヤー用: 指定したスキルが発動可能か。
+ * 案A: ゲージ独立・発動は同時に1つだけ（他のスキルが発動中なら不可）。
+ */
+export function isSkillReady(type: SkillType, skills: PlayerSkillsState, state?: GameState): boolean {
+  if (state && isMusouRunning(state)) return false;
+  if (isSkillEffectActive(skills, state)) return false;
+  return skills.gauges[type] >= SKILL_GAUGE_FILL_MS;
+}
+
+export function getPlayerMoveCooldown(baseCooldownMs: number, skills: ActiveSkillHolder, state: GameState): number {
   if (isMusouRunning(state)) return baseCooldownMs / SKILL_MUSOU_SPEED_MULT;
   if (isPushThroughActive(skills)) return baseCooldownMs / SKILL_HADOU_SPEED_MULT;
   return baseCooldownMs;
@@ -165,9 +214,47 @@ export function tickOneSkillState(
   return { skills: next, changed };
 }
 
+/**
+ * プレイヤー用のtick。3種のゲージは発動中かどうかに関わらず並行して溜まる（案A）。
+ * 発動中（activeId/activeRemainingMs）はプレイヤー全体で1つの共有タイマー。
+ */
+export function tickPlayerSkills(
+  skills: PlayerSkillsState,
+  dtMs: number,
+  opts?: { freezeSuperSpeedTimer?: boolean },
+): { skills: PlayerSkillsState; changed: boolean } {
+  let changed = false;
+  let activeId = skills.activeId;
+  let activeRemainingMs = skills.activeRemainingMs;
+
+  if (activeRemainingMs > 0) {
+    if (opts?.freezeSuperSpeedTimer && activeId === SkillType.SuperSpeed) {
+      // 無双疾走は到着までタイマーを止める
+    } else {
+      const remaining = Math.max(0, activeRemainingMs - dtMs);
+      if (remaining !== activeRemainingMs) {
+        activeRemainingMs = remaining;
+        activeId = remaining > 0 ? activeId : null;
+        changed = true;
+      }
+    }
+  }
+
+  const gauges = { ...skills.gauges };
+  for (const type of SKILL_TYPES) {
+    if (gauges[type] < SKILL_GAUGE_FILL_MS) {
+      gauges[type] = Math.min(SKILL_GAUGE_FILL_MS, gauges[type] + dtMs);
+      changed = true;
+    }
+  }
+
+  if (!changed) return { skills, changed: false };
+  return { skills: { gauges, activeId, activeRemainingMs }, changed: true };
+}
+
 export function tickSkills(state: GameState, dtMs: number): GameState {
   const freezeSuperSpeed = isMusouRunning(state);
-  const player = tickOneSkillState(state.skills, dtMs, { freezeSuperSpeedTimer: freezeSuperSpeed });
+  const player = tickPlayerSkills(state.skills, dtMs, { freezeSuperSpeedTimer: freezeSuperSpeed });
   let rivalsChanged = false;
   const rivalSkills = state.rivalSkills.map((rs) => {
     const rival = tickOneSkillState(rs, dtMs);
@@ -205,6 +292,15 @@ export function fillSkillGauge(skills: SkillState): SkillState {
   };
 }
 
+/** プレイヤー用: 指定したスキルのゲージのみを満タンにする（チュートリアル用）。 */
+export function fillPlayerSkillGauge(skills: PlayerSkillsState, type: SkillType): PlayerSkillsState {
+  return {
+    gauges: { ...skills.gauges, [type]: SKILL_GAUGE_FILL_MS },
+    activeId: null,
+    activeRemainingMs: 0,
+  };
+}
+
 /** Shortest path from player to a walkable cell adjacent to the current pick target. */
 export function buildPathToCurrentTarget(state: GameState): { x: number; y: number }[] | null {
   const target = state.targets[state.currentTarget];
@@ -228,19 +324,19 @@ export function buildPathToCurrentTarget(state: GameState): { x: number; y: numb
   return bestPath;
 }
 
-/** Skill entry point — uses the skill equipped on GameState.selectedSkill. */
-export function useSkill(state: GameState): SkillUseResult {
+/** Skill entry point — 呼び出し側（ボタン/キー）が指定したスキルタイプを使用する。 */
+export function useSkill(state: GameState, skillId: SkillType): SkillUseResult {
   const tutorialSkill = state.phase === 'tutorial' && state.tutorialSubStep > 0;
   if (state.phase !== 'playing' && !tutorialSkill) return { state, used: false };
-  if (!isSkillReady(state.skills, state)) return { state, used: false };
+  if (!isSkillReady(skillId, state.skills, state)) return { state, used: false };
   if (
     tutorialSkill &&
     state.tutorialLockedSkill &&
-    state.selectedSkill !== state.tutorialLockedSkill
+    skillId !== state.tutorialLockedSkill
   ) {
     return { state, used: false };
   }
-  return applySkill(state, state.selectedSkill);
+  return applySkill(state, skillId);
 }
 
 function applySkill(state: GameState, skillId: SkillType): SkillUseResult {
@@ -256,8 +352,9 @@ function applySkill(state: GameState, skillId: SkillType): SkillUseResult {
   }
 }
 
-function resetGauge(skills: SkillState): SkillState {
-  return { ...skills, gaugeMs: 0, activeId: null, activeRemainingMs: 0 };
+/** 使用したスキル自身のゲージのみ0にリセットし、他2つのゲージは維持する。 */
+function resetOnePlayerGauge(skills: PlayerSkillsState, type: SkillType): PlayerSkillsState {
+  return { gauges: { ...skills.gauges, [type]: 0 }, activeId: null, activeRemainingMs: 0 };
 }
 
 function applySuperSpeedSkill(state: GameState): SkillUseResult {
@@ -272,7 +369,7 @@ function applySuperSpeedSkill(state: GameState): SkillUseResult {
       musouStepAccum: 0,
       musouFadeMs: 0,
       skills: {
-        gaugeMs: 0,
+        gauges: { ...state.skills.gauges, [SkillType.SuperSpeed]: 0 },
         activeId: SkillType.SuperSpeed,
         activeRemainingMs: 999999,
       },
@@ -289,7 +386,7 @@ function applyPushThroughSkill(state: GameState): SkillUseResult {
     state: {
       ...state,
       skills: {
-        gaugeMs: 0,
+        gauges: { ...state.skills.gauges, [SkillType.PushThrough]: 0 },
         activeId: SkillType.PushThrough,
         activeRemainingMs: def.durationMs,
       },
@@ -322,7 +419,7 @@ function applyJamSignalSkill(state: GameState): SkillUseResult {
   return {
     state: {
       ...state,
-      skills: resetGauge(state.skills),
+      skills: resetOnePlayerGauge(state.skills, SkillType.JamSignal),
       rivals,
       version: state.version + 1,
     },

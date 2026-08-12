@@ -141,13 +141,13 @@ export const RIVAL_PICK_DURATION_MS = 3500; // rival picks slightly slower
 export const MAX_LOOP_ITERATIONS_PER_FRAME = 10;
 
 import type { Difficulty } from './difficulty';
-import type { SkillState, SkillType } from './skills';
+import type { PlayerSkillsState, SkillState, SkillType } from './skills';
 import { PALETTE, paletteAlpha } from './palette';
 
 export { PALETTE } from './palette';
 
 export type { Difficulty } from './difficulty';
-export type { SkillState, SkillType } from './skills';
+export type { PlayerSkillsState, SkillState, SkillType } from './skills';
 export { SkillType } from './skills';
 
 export type Phase = 'start' | 'tutorial' | 'playing' | 'won' | 'lost';
@@ -204,7 +204,7 @@ export interface GameState {
   /** Tutorial: only this skill may be used (step 5). */
   tutorialLockedSkill: SkillType | null;
   selectedSkill: SkillType;
-  skills: SkillState;
+  skills: PlayerSkillsState;
   /** Per-CPU skill gauge/effects (for ゴリ押し etc.). */
   rivalSkills: SkillState[];
   /** Consecutive pick combo count (display); speed caps at tier 5. */

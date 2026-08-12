@@ -38,7 +38,8 @@ import {
 } from './combo';
 import { registerFinish } from './result';
 import type { GameEvent, StepResult } from './events';
-import { completeMusouRun, createInitialSkills, facingToVector, isPushThroughActive, isSuperSpeedActive, isMusouRunning, tickSkills, useSkill, SkillType, SKILL_JAM_RADIUS, SKILL_JAM_CONFUSED_STOP_CHANCE } from './skills';
+import { completeMusouRun, createInitialSkills, createInitialPlayerSkills, facingToVector, isPushThroughActive, isSuperSpeedActive, isMusouRunning, tickSkills, useSkill, SkillType, SKILL_JAM_RADIUS, SKILL_JAM_CONFUSED_STOP_CHANCE } from './skills';
+import type { PlayerSkillsState } from './skills';
 import {
   buildOccupancyCheck,
   buildRadialKnockbackState,
@@ -179,7 +180,7 @@ function isCellOccupied(
 
 export type { Direction } from './constants';
 export type { Difficulty } from './difficulty';
-export type Input = { dir: Direction | null; pick: boolean; useSkill?: boolean };
+export type Input = { dir: Direction | null; pick: boolean; useSkill?: SkillType | null };
 
 export function newGame(
   seed?: number,
@@ -251,7 +252,7 @@ export function newGame(
     tutorialRivalForcePick: false,
     tutorialLockedSkill: null,
     selectedSkill,
-    skills: createInitialSkills(),
+    skills: createInitialPlayerSkills(),
     rivalSkills: Array.from({ length: count }, () => createInitialSkills()),
     pickCombo: 0,
     lastPickSuccessElapsed: -1,
@@ -270,7 +271,7 @@ export function startPlaying(s: GameState): GameState {
   return {
     ...s,
     phase: 'playing' as Phase,
-    skills: createInitialSkills(),
+    skills: createInitialPlayerSkills(),
     rivalSkills: Array.from({ length: s.cpuCount }, () => createInitialSkills()),
     version: s.version + 1,
   };
@@ -926,6 +927,13 @@ function forceCancelSkillState(): SkillState {
   return { gaugeMs: 0, activeId: null, activeRemainingMs: 0 };
 }
 
+/** プレイヤー用: 発動中だったスキルのゲージのみ0にリセットし、他2つのゲージは維持する。 */
+function forceCancelPlayerSkillState(skills: PlayerSkillsState): PlayerSkillsState {
+  const gauges = { ...skills.gauges };
+  if (skills.activeId) gauges[skills.activeId] = 0;
+  return { gauges, activeId: null, activeRemainingMs: 0 };
+}
+
 /** 一方をもう一方から遠ざける方向へ、大きめのノックバックを構築する（相打ちクラッシュ用）。 */
 function buildCrashKnockback(
   grid: GameState['grid'],
@@ -1037,7 +1045,7 @@ function resolveSkillClash(
   }
 
   // 双方のスキル状態を強制解除（無双疾走中ならパス自体も破棄してフェード演出へ）
-  let next = isMusouRunning(s) ? completeMusouRun(s) : { ...s, skills: forceCancelSkillState() };
+  let next = isMusouRunning(s) ? completeMusouRun(s) : { ...s, skills: forceCancelPlayerSkillState(s.skills) };
   const rivalSkills = [...next.rivalSkills];
   rivalSkills[rivalIndex] = forceCancelSkillState();
 
@@ -2073,7 +2081,7 @@ export function step(state: GameState, input: Input, dtMs: number): StepResult {
   }
 
   if (input.useSkill && s.player.stun <= 0 && !s.player.knockback) {
-    const used = useSkill(s);
+    const used = useSkill(s, input.useSkill);
     s = used.state;
     if (used.used && used.skillId) {
       events.push({ type: 'skillUsed', skill: used.skillId });

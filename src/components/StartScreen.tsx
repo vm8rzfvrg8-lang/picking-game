@@ -7,9 +7,6 @@ import {
   Hand,
   Swords,
   ArrowRight,
-  Zap,
-  Shield,
-  WifiOff,
   X,
 } from 'lucide-react';
 import { Difficulty, DIFFICULTY_PRESETS } from '../game/difficulty';
@@ -18,21 +15,14 @@ import {
   MIN_CPU_COUNT,
   PICK_COUNT_OPTIONS,
 } from '../game/constants';
-import {
-  SKILL_DEFINITIONS,
-  SKILL_TYPES,
-  SkillType,
-} from '../game/skills';
 
 interface Props {
   difficulty: Difficulty;
   cpuCount: number;
   pickCount: number;
-  selectedSkill: SkillType;
   onDifficultyChange: (d: Difficulty) => void;
   onCpuCountChange: (count: number) => void;
   onPickCountChange: (count: number) => void;
-  onSkillChange: (skill: SkillType) => void;
   onStart: () => void;
   onTutorial: () => void;
   onOpenAudioSettings?: () => void;
@@ -43,12 +33,6 @@ const CPU_COUNTS = Array.from(
   { length: MAX_CPU_COUNT - MIN_CPU_COUNT + 1 },
   (_, i) => MIN_CPU_COUNT + i,
 );
-
-const SKILL_ICONS = {
-  [SkillType.SuperSpeed]: Zap,
-  [SkillType.PushThrough]: Shield,
-  [SkillType.JamSignal]: WifiOff,
-} as const;
 
 function RulesModal({ onClose }: { onClose: () => void }) {
   useEffect(() => {
@@ -139,11 +123,9 @@ export function StartScreen({
   difficulty,
   cpuCount,
   pickCount,
-  selectedSkill,
   onDifficultyChange,
   onCpuCountChange,
   onPickCountChange,
-  onSkillChange,
   onStart,
   onTutorial,
   onOpenAudioSettings,
@@ -182,8 +164,8 @@ export function StartScreen({
             </button>
           </div>
 
-          {/* Options: 2 columns */}
-          <div className="start-screen-options grid min-h-0 shrink grid-cols-2 gap-2 sm:gap-3">
+          {/* Options */}
+          <div className="start-screen-options grid min-h-0 shrink grid-cols-1 gap-2 sm:gap-3">
             {/* Difficulty */}
             <div className="start-panel flex min-h-0 flex-col rounded-xl border border-[#2a3a5d] bg-[#0c1530] p-2 sm:p-3">
               <p className="mb-1.5 shrink-0 text-[10px] font-bold text-[#cfe0ff] sm:text-xs">
@@ -220,44 +202,6 @@ export function StartScreen({
               <p className="mt-1.5 line-clamp-2 shrink-0 text-[9px] leading-snug text-[#9fb0d8] sm:text-[10px]">
                 {preset.description}
               </p>
-            </div>
-
-            {/* Skills */}
-            <div className="start-panel flex min-h-0 flex-col rounded-xl border border-[#2a3a5d] bg-[#0c1530] p-2 sm:p-3">
-              <p className="mb-1.5 shrink-0 text-[10px] font-bold text-[#cfe0ff] sm:text-xs">
-                スキル選択
-              </p>
-              <div className="flex min-h-0 flex-1 flex-col gap-1 sm:gap-1.5">
-                {SKILL_TYPES.map((skill) => {
-                  const def = SKILL_DEFINITIONS[skill];
-                  const Icon = SKILL_ICONS[skill];
-                  const active = skill === selectedSkill;
-                  return (
-                    <button
-                      key={skill}
-                      type="button"
-                      onClick={() => onSkillChange(skill)}
-                      className={`flex min-h-0 flex-1 items-center gap-1.5 rounded-md border px-2 py-1 text-left transition sm:gap-2 sm:px-2.5 sm:py-1.5 ${
-                        active
-                          ? 'border-[#ffe46b] bg-[#ffe46b]/10 text-[#ffe46b]'
-                          : 'border-[#2a3a5d] bg-[#121a33] text-[#9fb0d8] hover:border-[#3a4a6d]'
-                      }`}
-                    >
-                      <Icon
-                        className={`h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4 ${active ? 'text-[#ffe46b]' : 'text-[#9fb0d8]'}`}
-                      />
-                      <span className="min-w-0">
-                        <span className="block text-[10px] font-black leading-tight sm:text-xs">
-                          {def.label}
-                        </span>
-                        <span className="hidden text-[9px] leading-snug opacity-90 sm:block sm:text-[10px]">
-                          {def.description}
-                        </span>
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
             </div>
           </div>
 
@@ -332,7 +276,7 @@ export function StartScreen({
           {/* Footer: controls + actions */}
           <div className="start-screen-footer flex shrink-0 flex-col items-center gap-2">
             <p className="start-screen-controls max-w-[640px] text-center text-[9px] leading-snug text-[#5a6a8d] sm:text-[10px]">
-              PC: 矢印/WASD 移動 · Shift=スキル / スマホ: Dパッド+スキルボタン
+              PC: 矢印/WASD 移動 · 1/2/3=スキル（疾走/威圧/電波） / スマホ: Dパッド+スキルボタン
               <br />
               ピック: 光る本棚の方向キーを長押し（約2.0秒）
             </p>

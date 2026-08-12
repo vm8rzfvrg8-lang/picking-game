@@ -48,6 +48,7 @@ import {
   isMusouActive,
   isMusouRunning,
   isPushThroughActive,
+  SKILL_TYPES,
   SkillType,
 } from './game/skills';
 import type { TutorialCallback, TutorialPhase } from './game/tutorial/types';
@@ -130,7 +131,6 @@ export default function App() {
   const [difficulty, setDifficulty] = useState<Difficulty>('normal');
   const [cpuCount, setCpuCount] = useState(DEFAULT_CPU_COUNT);
   const [pickCount, setPickCount] = useState(DEFAULT_PICK_COUNT);
-  const [selectedSkill, setSelectedSkill] = useState<SkillType>(SkillType.SuperSpeed);
   const gameRef = useRef(game);
   gameRef.current = game;
 
@@ -173,7 +173,7 @@ export default function App() {
   });
   const vfxRef = useRef<VfxState>(createVfx());
   const goalFxDoneRef = useRef(false);
-  const skillUseRef = useRef(false);
+  const skillUseRef = useRef<SkillType | null>(null);
   // 毎フレーム呼ばれるホットパス用に再利用するワークオブジェクト（GCアロケーション削減）。
   const cullBoundsRef = useRef<CullBounds>({ minX: 0, minY: 0, maxX: 0, maxY: 0 });
   const shakeOffsetRef = useRef({ x: 0, y: 0 });
@@ -304,7 +304,7 @@ export default function App() {
     countdownActiveRef.current = false;
     setCountdownLabel(null);
     stopBgm();
-    const g = newGame(undefined, difficulty, selectedSkill, cpuCount, pickCount);
+    const g = newGame(undefined, difficulty, SkillType.SuperSpeed, cpuCount, pickCount);
     setGame(g);
     gameRef.current = g;
     playerVisualRef.current = { x: g.player.x, y: g.player.y };
@@ -315,19 +315,19 @@ export default function App() {
     touchDirRef.current = null;
     resetVfx(vfxRef.current);
     goalFxDoneRef.current = false;
-  }, [difficulty, selectedSkill, cpuCount, pickCount, clearCountdownTimers]);
+  }, [difficulty, cpuCount, pickCount, clearCountdownTimers]);
 
   const beginTutorial = useCallback(() => {
     unlockAudio();
     tutorialStatsRef.current = createTutorialStats();
     const startCallbacks = startTutorial();
-    const g = enterTutorial(newGame(undefined, difficulty, selectedSkill, 1, pickCount));
+    const g = enterTutorial(newGame(undefined, difficulty, SkillType.SuperSpeed, 1, pickCount));
     gameRef.current = g;
     moveCdRef.current = 0;
     resetVfx(vfxRef.current);
     goalFxDoneRef.current = false;
     applyTutorialLayout(startCallbacks);
-  }, [difficulty, selectedSkill, startTutorial, applyTutorialLayout, pickCount]);
+  }, [difficulty, startTutorial, applyTutorialLayout, pickCount]);
 
   const handleQuitTutorial = useCallback(() => {
     resetTutorialManager();
@@ -337,7 +337,7 @@ export default function App() {
 
   const beginGame = useCallback(() => {
     unlockAudio();
-    const g = startPlaying(newGame(undefined, difficulty, selectedSkill, cpuCount, pickCount));
+    const g = startPlaying(newGame(undefined, difficulty, SkillType.SuperSpeed, cpuCount, pickCount));
     gameRef.current = g;
     playerVisualRef.current = { x: g.player.x, y: g.player.y };
     rivalVisualRefs.current = {};
@@ -348,7 +348,7 @@ export default function App() {
     goalFxDoneRef.current = false;
     setGame(g);
     startRaceCountdown();
-  }, [difficulty, selectedSkill, cpuCount, pickCount, startRaceCountdown]);
+  }, [difficulty, cpuCount, pickCount, startRaceCountdown]);
 
   const toggleMute = useCallback(() => {
     setMutedState((m) => {
@@ -417,7 +417,7 @@ export default function App() {
       );
 
       const input: Input = { dir: null, pick, useSkill: skillUseRef.current };
-      skillUseRef.current = false;
+      skillUseRef.current = null;
       if (
         tutorialInputActive &&
         !simFrozen &&
@@ -698,15 +698,15 @@ export default function App() {
     }
   });
 
-  const handleUseSkill = useCallback(() => {
+  const handleUseSkill = useCallback((skill: SkillType) => {
     const g = gameRef.current;
     if (countdownActiveRef.current) return;
     if (g.phase !== 'playing' && g.phase !== 'tutorial') return;
     if (g.phase === 'tutorial' && g.tutorialSubStep === 0) return;
     if (g.player.stun > 0 || g.player.knockback) return;
-    if (!isSkillReady(g.skills)) return;
+    if (!isSkillReady(skill, g.skills)) return;
     unlockAudio();
-    skillUseRef.current = true;
+    skillUseRef.current = skill;
   }, []);
 
   // DEBUG: [T] キーで一番近いCPUの覇道威圧スキルを強制発動（相打ちクラッシュのテスト用・一時的な機能）
@@ -727,12 +727,23 @@ export default function App() {
     );
   }, []);
 
-  // Keyboard: Enter/Space starts; R restarts on result; Shift uses skill
+  // Keyboard: Enter/Space starts; R restarts on result; 1/2/3 use skills (無双疾走/覇道威圧/電波狂乱)
+  // ※ Q/W/EはWASD移動（Wが上移動）と衝突するため、移動キーと重複しない数字キーに変更。
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !e.repeat) {
+      if (e.code === 'Digit1' && !e.repeat) {
         e.preventDefault();
-        handleUseSkill();
+        handleUseSkill(SkillType.SuperSpeed);
+        return;
+      }
+      if (e.code === 'Digit2' && !e.repeat) {
+        e.preventDefault();
+        handleUseSkill(SkillType.PushThrough);
+        return;
+      }
+      if (e.code === 'Digit3' && !e.repeat) {
+        e.preventDefault();
+        handleUseSkill(SkillType.JamSignal);
         return;
       }
       if (e.code === 'KeyT' && !e.repeat) {
@@ -828,14 +839,17 @@ export default function App() {
         )}
 
         {showSkillControls && (
-          <div className="game-controls-skill game-controls-overlay">
-            <SkillButton
-              selectedSkill={game.selectedSkill}
-              skills={game.skills}
-              game={game}
-              onUse={handleUseSkill}
-              docked
-            />
+          <div className="game-controls-skill game-controls-overlay flex flex-col items-end gap-1.5">
+            {SKILL_TYPES.map((skill) => (
+              <SkillButton
+                key={skill}
+                skill={skill}
+                skills={game.skills}
+                game={game}
+                onUse={() => handleUseSkill(skill)}
+                docked
+              />
+            ))}
           </div>
         )}
 
@@ -845,10 +859,8 @@ export default function App() {
             cpuCount={cpuCount}
             pickCount={pickCount}
             onPickCountChange={setPickCount}
-            selectedSkill={selectedSkill}
             onDifficultyChange={setDifficulty}
             onCpuCountChange={setCpuCount}
-            onSkillChange={setSelectedSkill}
             onStart={beginGame}
             onTutorial={beginTutorial}
             onOpenAudioSettings={() => setAudioSettingsOpen(true)}

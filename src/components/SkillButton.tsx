@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { Shield, WifiOff, Zap } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { GameState } from '../game/constants';
@@ -5,16 +6,15 @@ import {
   getActiveSkillDuration,
   getSkillDefinition,
   getSkillGaugeRatio,
-  isSkillEffectActive,
+  isSkillEffectActiveFor,
   isSkillReady,
-  SKILL_GAUGE_FILL_MS,
   SkillType,
-  type SkillState,
+  type PlayerSkillsState,
 } from '../game/skills';
 
 interface Props {
-  selectedSkill: SkillType;
-  skills: SkillState;
+  skill: SkillType;
+  skills: PlayerSkillsState;
   game?: GameState;
   onUse: () => void;
   /** Canvas外・右下ドック配置（コンパクト） */
@@ -27,50 +27,64 @@ const SKILL_ICONS: Record<SkillType, LucideIcon> = {
   [SkillType.JamSignal]: WifiOff,
 };
 
-const SKILL_THEME: Record<SkillType, { ready: string; fill: string; glow: string }> = {
+const SKILL_THEME: Record<
+  SkillType,
+  { rgb: string; ready: string; fill: string; glow: string }
+> = {
   [SkillType.SuperSpeed]: {
-    ready: 'border-[#3bd4ff] text-[#3bd4ff] shadow-[0_0_20px_rgba(59,212,255,0.45)]',
+    rgb: '59,212,255',
+    ready: 'border-[#3bd4ff] text-[#3bd4ff]',
     fill: 'bg-[#3bd4ff]',
     glow: 'bg-[#3bd4ff]/25',
   },
   [SkillType.PushThrough]: {
-    ready: 'border-[#ff5a5a] text-[#ff8a80] shadow-[0_0_20px_rgba(255,90,90,0.45)]',
+    rgb: '255,90,90',
+    ready: 'border-[#ff5a5a] text-[#ff8a80]',
     fill: 'bg-[#ff5a5a]',
     glow: 'bg-[#ff5a5a]/25',
   },
   [SkillType.JamSignal]: {
-    ready: 'border-[#a06aff] text-[#c89bff] shadow-[0_0_20px_rgba(160,106,255,0.45)]',
+    rgb: '160,106,255',
+    ready: 'border-[#a06aff] text-[#c89bff]',
     fill: 'bg-[#a06aff]',
     glow: 'bg-[#a06aff]/25',
   },
 };
 
-export function SkillButton({ selectedSkill, skills, game, onUse, docked = false }: Props) {
-  const def = getSkillDefinition(selectedSkill);
-  const theme = SKILL_THEME[selectedSkill];
-  const Icon = SKILL_ICONS[selectedSkill];
-  const active = isSkillEffectActive(skills, game);
-  const ready = isSkillReady(skills, game);
-  const gaugeRatio = getSkillGaugeRatio(skills);
-  const gaugePercent = Math.round(gaugeRatio * 100);
+export function SkillButton({ skill, skills, game, onUse, docked = false }: Props) {
+  const def = getSkillDefinition(skill);
+  const theme = SKILL_THEME[skill];
+  const Icon = SKILL_ICONS[skill];
+  const active = isSkillEffectActiveFor(skill, skills, game);
+  const ready = isSkillReady(skill, skills, game);
+  const gaugeRatio = getSkillGaugeRatio(skill, skills);
   const disabled = !ready;
   const activeDuration = getActiveSkillDuration(skills);
   const activeProgress =
     active && activeDuration > 0 ? 1 - skills.activeRemainingMs / activeDuration : 0;
 
   const statusText = active
-    ? selectedSkill === SkillType.SuperSpeed
+    ? skill === SkillType.SuperSpeed
       ? '疾走中!'
-      : selectedSkill === SkillType.PushThrough
+      : skill === SkillType.PushThrough
         ? '威圧中!'
         : '発動!'
     : ready
       ? 'READY!'
-      : `${gaugePercent}% (${Math.ceil((SKILL_GAUGE_FILL_MS - skills.gaugeMs) / 1000)}s)`;
+      : '';
 
   const btnSize = docked ? 'h-14 w-14 sm:h-16 sm:w-16' : 'h-[4.5rem] w-[4.5rem] sm:h-20 sm:w-20';
   const iconSize = docked ? 'h-5 w-5 sm:h-5 sm:w-5' : 'h-7 w-7 sm:h-8 sm:w-8';
   const labelSize = docked ? 'text-[6px] sm:text-[7px]' : 'text-[8px] sm:text-[9px]';
+
+  // 円の中に常時ほんのり色を乗せ、READY時はふちの発光を強くして「使えるボタン」として目立たせる。
+  const restGlow = `0 0 8px rgba(${theme.rgb},0.25), inset 0 0 10px rgba(${theme.rgb},0.12)`;
+  const readyGlow = `0 0 18px rgba(${theme.rgb},0.65), inset 0 0 14px rgba(${theme.rgb},0.28)`;
+  const buttonStyle: CSSProperties = {
+    touchAction: 'manipulation',
+    background: `rgba(${theme.rgb},${ready ? 0.16 : 0.08})`,
+    boxShadow: ready ? readyGlow : restGlow,
+  };
 
   return (
     <div className={`skill-button flex flex-col items-center ${docked ? 'skill-button--docked gap-0.5' : 'gap-1.5'}`}>
@@ -82,13 +96,13 @@ export function SkillButton({ selectedSkill, skills, game, onUse, docked = false
           onUse();
         }}
         disabled={disabled}
-        aria-label={`スキル：${def.label}（ゲージ ${gaugePercent}%）`}
+        aria-label={`スキル：${def.label}（ゲージ ${Math.round(gaugeRatio * 100)}%）`}
         className={`relative flex ${btnSize} flex-col items-center justify-center overflow-hidden rounded-full border-2 select-none transition ${
           ready
-            ? `${theme.ready} bg-black/30 active:scale-95`
-            : 'cursor-not-allowed border-white/15 bg-black/20 text-white/45'
+            ? `${theme.ready} active:scale-95`
+            : 'cursor-not-allowed border-white/15 text-white/45'
         } ${active ? 'animate-pulse' : ''}`}
-        style={{ touchAction: 'manipulation' }}
+        style={buttonStyle}
         onClick={(e) => {
           e.preventDefault();
           if (disabled) return;
@@ -96,13 +110,6 @@ export function SkillButton({ selectedSkill, skills, game, onUse, docked = false
         }}
         onContextMenu={(e) => e.preventDefault()}
       >
-        {!active && (
-          <div
-            className={`pointer-events-none absolute inset-x-0 bottom-0 transition-[height] duration-100 ${theme.glow}`}
-            style={{ height: `${gaugeRatio * 100}%` }}
-          />
-        )}
-
         {!active && (
           <svg
             className="pointer-events-none absolute inset-0 h-full w-full -rotate-90"
@@ -182,9 +189,9 @@ export function SkillButton({ selectedSkill, skills, game, onUse, docked = false
           <p className="mt-1 text-center text-[10px] font-bold text-[#9fb0d8]">{statusText}</p>
         </div>
       )}
-      {docked && (
+      {docked && (ready || active) && (
         <p className="max-w-[3.5rem] truncate text-center text-[7px] font-bold text-[#9fb0d8]">
-          {ready ? 'READY' : active ? 'ON' : `${gaugePercent}%`}
+          {ready ? 'READY' : 'ON'}
         </p>
       )}
     </div>
