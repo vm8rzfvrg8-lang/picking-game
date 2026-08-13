@@ -6,6 +6,7 @@ import {
   getActiveSkillDuration,
   getSkillDefinition,
   getSkillGaugeRatio,
+  isSkillEffectActive,
   isSkillEffectActiveFor,
   isSkillReady,
   SkillType,
@@ -27,67 +28,117 @@ const SKILL_ICONS: Record<SkillType, LucideIcon> = {
   [SkillType.JamSignal]: WifiOff,
 };
 
-const SKILL_THEME: Record<
-  SkillType,
-  { rgb: string; ready: string; fill: string; glow: string }
-> = {
-  [SkillType.SuperSpeed]: {
-    rgb: '59,212,255',
-    ready: 'border-[#3bd4ff] text-[#3bd4ff]',
-    fill: 'bg-[#3bd4ff]',
-    glow: 'bg-[#3bd4ff]/25',
-  },
-  [SkillType.PushThrough]: {
-    rgb: '255,90,90',
-    ready: 'border-[#ff5a5a] text-[#ff8a80]',
-    fill: 'bg-[#ff5a5a]',
-    glow: 'bg-[#ff5a5a]/25',
-  },
-  [SkillType.JamSignal]: {
-    rgb: '160,106,255',
-    ready: 'border-[#a06aff] text-[#c89bff]',
-    fill: 'bg-[#a06aff]',
-    glow: 'bg-[#a06aff]/25',
-  },
+const SKILL_RGB: Record<SkillType, string> = {
+  [SkillType.SuperSpeed]: '59,212,255',
+  [SkillType.PushThrough]: '255,90,90',
+  [SkillType.JamSignal]: '160,106,255',
 };
+
+/** 文字の色（薄い同系色＝視認性）と縁取りの色（濃い同系色＝ボタンの世界観に馴染ませる）。黒縁取りだとデザインと合わないため同系色でまとめる。 */
+const SKILL_TEXT: Record<SkillType, { light: string; dark: string }> = {
+  [SkillType.SuperSpeed]: { light: '214,248,255', dark: '6,55,72' },
+  [SkillType.PushThrough]: { light: '255,214,210', dark: '95,10,10' },
+  [SkillType.JamSignal]: { light: '230,214,255', dark: '42,14,92' },
+};
+
+/**
+ * ボタンの見た目状態。
+ * - charging: 自分のゲージが溜まっている最中
+ * - ready: 自分のゲージが満タンで、今すぐ発動できる
+ * - active: 自分自身が今まさに発動中（最も派手に光らせる）
+ * - waiting: 他のスキルが発動中のため、ゲージが満タンでも使えない
+ */
+type ButtonVisual = 'charging' | 'ready' | 'active' | 'waiting';
+
+const ACTION_LABEL: Record<SkillType, string> = {
+  [SkillType.SuperSpeed]: '疾走中!',
+  [SkillType.PushThrough]: '威圧中!',
+  [SkillType.JamSignal]: '発動!',
+};
+
+// 丸ボタンに立体感を出すためのベベル（内側ハイライト＋内側シャドウ）＋外側の浮き上がり影。
+const BEVEL = 'inset 0 1.5px 2px rgba(255,255,255,0.3), inset 0 -3px 5px rgba(0,0,0,0.45), 0 3px 6px rgba(0,0,0,0.5)';
 
 export function SkillButton({ skill, skills, game, onUse, docked = false }: Props) {
   const def = getSkillDefinition(skill);
-  const theme = SKILL_THEME[skill];
+  const rgb = SKILL_RGB[skill];
   const Icon = SKILL_ICONS[skill];
-  const active = isSkillEffectActiveFor(skill, skills, game);
+
+  const activeSelf = isSkillEffectActiveFor(skill, skills, game);
+  const blockedByOther = !activeSelf && isSkillEffectActive(skills, game);
   const ready = isSkillReady(skill, skills, game);
+  const visual: ButtonVisual = activeSelf ? 'active' : blockedByOther ? 'waiting' : ready ? 'ready' : 'charging';
+
   const gaugeRatio = getSkillGaugeRatio(skill, skills);
   const disabled = !ready;
   const activeDuration = getActiveSkillDuration(skills);
   const activeProgress =
-    active && activeDuration > 0 ? 1 - skills.activeRemainingMs / activeDuration : 0;
+    activeSelf && activeDuration > 0 ? 1 - skills.activeRemainingMs / activeDuration : 0;
 
-  const statusText = active
-    ? skill === SkillType.SuperSpeed
-      ? '疾走中!'
-      : skill === SkillType.PushThrough
-        ? '威圧中!'
-        : '発動!'
-    : ready
-      ? 'READY!'
-      : '';
+  const labelText =
+    visual === 'waiting'
+      ? 'WAIT'
+      : visual === 'active'
+        ? ACTION_LABEL[skill]
+        : visual === 'ready'
+          ? 'READY!'
+          : def.shortLabel;
 
   const btnSize = docked ? 'h-14 w-14 sm:h-16 sm:w-16' : 'h-[4.5rem] w-[4.5rem] sm:h-20 sm:w-20';
   const iconSize = docked ? 'h-5 w-5 sm:h-5 sm:w-5' : 'h-7 w-7 sm:h-8 sm:w-8';
-  const labelSize = docked ? 'text-[6px] sm:text-[7px]' : 'text-[8px] sm:text-[9px]';
+  const labelSize = docked ? 'text-[7px] sm:text-[8px]' : 'text-[9px] sm:text-[10px]';
 
-  // 円の中に常時ほんのり色を乗せ、READY時はふちの発光を強くして「使えるボタン」として目立たせる。
-  const restGlow = `0 0 8px rgba(${theme.rgb},0.25), inset 0 0 10px rgba(${theme.rgb},0.12)`;
-  const readyGlow = `0 0 18px rgba(${theme.rgb},0.65), inset 0 0 14px rgba(${theme.rgb},0.28)`;
+  let background: string;
+  let borderColor: string;
+  let boxShadow: string;
+  let iconClass: string;
+
+  switch (visual) {
+    case 'active':
+      // 発動中は最も派手に光らせる（充電中より明るく・グローも一番強い）。
+      background = `rgba(${rgb},0.7)`;
+      borderColor = `rgba(${rgb},1)`;
+      boxShadow = `${BEVEL}, 0 0 22px rgba(${rgb},0.9), 0 0 40px rgba(${rgb},0.5)`;
+      iconClass = 'opacity-100';
+      break;
+    case 'ready':
+      background = `rgba(${rgb},0.55)`;
+      borderColor = `rgba(${rgb},0.95)`;
+      boxShadow = `${BEVEL}, 0 0 16px rgba(${rgb},0.75)`;
+      iconClass = 'opacity-100';
+      break;
+    case 'waiting':
+      // 他のスキルが発動中で使えない状態。充電中と混同しないよう明確にグレーアウト＋WAIT表示。
+      background = 'rgba(70,75,90,0.7)';
+      borderColor = 'rgba(255,255,255,0.25)';
+      boxShadow = BEVEL;
+      iconClass = 'opacity-40';
+      break;
+    default:
+      // charging: 以前より濃いめの色を乗せ、立体的なベベルで「押せそうなボタン」感を出す。
+      background = `rgba(${rgb},0.5)`;
+      borderColor = `rgba(${rgb},0.7)`;
+      boxShadow = `${BEVEL}, 0 0 8px rgba(${rgb},0.35)`;
+      iconClass = 'opacity-95';
+  }
+
   const buttonStyle: CSSProperties = {
     touchAction: 'manipulation',
-    background: `rgba(${theme.rgb},${ready ? 0.16 : 0.08})`,
-    boxShadow: ready ? readyGlow : restGlow,
+    background,
+    borderColor,
+    boxShadow,
+  };
+
+  // 文字は薄い同系色で塗り、縁取り・影は濃い同系色にすることで、視認性を保ちつつボタンの色味に馴染ませる（黒縁取りだと浮いて見えるため）。
+  const textTint = visual === 'waiting' ? { light: '235,236,242', dark: '30,32,40' } : SKILL_TEXT[skill];
+  const labelStyle: CSSProperties = {
+    fontFamily: '"Press Start 2P", monospace',
+    color: `rgb(${textTint.light})`,
+    textShadow: `0 1px 0 rgba(${textTint.dark},0.95), 0.5px 0 0 rgba(${textTint.dark},0.9), -0.5px 0 0 rgba(${textTint.dark},0.9), 0 0 3px rgba(${textTint.dark},0.6)`,
   };
 
   return (
-    <div className={`skill-button flex flex-col items-center ${docked ? 'skill-button--docked gap-0.5' : 'gap-1.5'}`}>
+    <div className={`skill-button flex flex-col items-center ${docked ? 'skill-button--docked' : 'gap-1.5'}`}>
       <button
         type="button"
         onPointerDown={(e) => {
@@ -97,11 +148,9 @@ export function SkillButton({ skill, skills, game, onUse, docked = false }: Prop
         }}
         disabled={disabled}
         aria-label={`スキル：${def.label}（ゲージ ${Math.round(gaugeRatio * 100)}%）`}
-        className={`relative flex ${btnSize} flex-col items-center justify-center overflow-hidden rounded-full border-2 select-none transition ${
-          ready
-            ? `${theme.ready} active:scale-95`
-            : 'cursor-not-allowed border-white/15 text-white/45'
-        } ${active ? 'animate-pulse' : ''}`}
+        className={`relative flex ${btnSize} flex-col items-center justify-center overflow-hidden rounded-full border-2 select-none transition-colors duration-150 ${
+          disabled ? 'cursor-not-allowed' : 'active:scale-95'
+        } ${visual === 'active' ? 'animate-pulse' : ''}`}
         style={buttonStyle}
         onClick={(e) => {
           e.preventDefault();
@@ -110,56 +159,43 @@ export function SkillButton({ skill, skills, game, onUse, docked = false }: Prop
         }}
         onContextMenu={(e) => e.preventDefault()}
       >
-        {!active && (
+        {(visual === 'charging' || visual === 'ready') && (
           <svg
             className="pointer-events-none absolute inset-0 h-full w-full -rotate-90"
             viewBox="0 0 80 80"
             aria-hidden
           >
+            {/* トラックはボタン背景に馴染む暗い溝、ゲージ本体は黄色でボタンの色味に関わらずくっきり見えるようにする。 */}
+            <circle cx="40" cy="40" r="36" fill="none" stroke="rgba(0,0,0,0.4)" strokeWidth="4" />
             <circle
               cx="40"
               cy="40"
               r="36"
               fill="none"
-              stroke="rgba(255,255,255,0.08)"
-              strokeWidth="3"
-            />
-            <circle
-              cx="40"
-              cy="40"
-              r="36"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="3"
+              stroke="#ffd93d"
+              strokeWidth="3.5"
               strokeLinecap="round"
               strokeDasharray={`${2 * Math.PI * 36}`}
               strokeDashoffset={`${2 * Math.PI * 36 * (1 - gaugeRatio)}`}
-              opacity={ready ? 1 : 0.7}
+              style={{ filter: 'drop-shadow(0 0 3px rgba(255,200,60,0.85))' }}
             />
           </svg>
         )}
 
-        {active && activeDuration > 0 && (
+        {visual === 'active' && activeDuration > 0 && (
           <svg
             className="pointer-events-none absolute inset-0 h-full w-full -rotate-90"
             viewBox="0 0 80 80"
             aria-hidden
           >
-            <circle
-              cx="40"
-              cy="40"
-              r="36"
-              fill="none"
-              stroke="rgba(255,228,107,0.2)"
-              strokeWidth="3"
-            />
+            <circle cx="40" cy="40" r="36" fill="none" stroke="rgba(255,228,107,0.25)" strokeWidth="3" />
             <circle
               cx="40"
               cy="40"
               r="36"
               fill="none"
               stroke="#ffe46b"
-              strokeWidth="3"
+              strokeWidth="3.5"
               strokeLinecap="round"
               strokeDasharray={`${2 * Math.PI * 36}`}
               strokeDashoffset={`${2 * Math.PI * 36 * (1 - activeProgress)}`}
@@ -167,33 +203,14 @@ export function SkillButton({ skill, skills, game, onUse, docked = false }: Prop
           </svg>
         )}
 
-        <Icon className={`relative z-10 ${iconSize} ${ready ? '' : 'opacity-60'}`} />
+        <Icon className={`relative z-10 ${iconSize} ${iconClass} text-white`} />
         <span
           className={`relative z-10 mt-0.5 max-w-[3.5rem] truncate font-black ${labelSize}`}
-          style={{ fontFamily: '"Press Start 2P", monospace' }}
+          style={labelStyle}
         >
-          {def.label}
+          {labelText}
         </span>
       </button>
-
-      {!docked && (
-        <div className="w-[4.5rem] sm:w-20">
-          <div className="h-1.5 overflow-hidden rounded-full bg-[#1a2a4d]">
-            <div
-              className={`h-full rounded-full transition-[width] duration-100 ${
-                ready ? theme.fill : active ? 'bg-[#ffe46b]' : theme.fill
-              }`}
-              style={{ width: `${active && activeDuration > 0 ? activeProgress * 100 : gaugeRatio * 100}%` }}
-            />
-          </div>
-          <p className="mt-1 text-center text-[10px] font-bold text-[#9fb0d8]">{statusText}</p>
-        </div>
-      )}
-      {docked && (ready || active) && (
-        <p className="max-w-[3.5rem] truncate text-center text-[7px] font-bold text-[#9fb0d8]">
-          {ready ? 'READY' : 'ON'}
-        </p>
-      )}
     </div>
   );
 }
