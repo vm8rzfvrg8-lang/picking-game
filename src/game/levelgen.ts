@@ -22,6 +22,11 @@ export function isStartCorridorX(x: number): boolean {
   return x >= START_ZONE_X_MIN && x <= START_ZONE_X_MAX;
 }
 
+/** モードA（周回制）: 受付＝スタートハルへ帰還したかどうかの判定（x座標のみで十分）。 */
+export function isInStartHall(x: number): boolean {
+  return isStartCorridorX(x);
+}
+
 /** First sub-aisle after the leftmost shelf pair (design: START hall | shelf | shelf | aisle). */
 export const FIRST_SUB_AISLE_X = 6;
 
@@ -42,6 +47,16 @@ export function subAisleFlowDirection(x: number): 'up' | 'down' {
 
 export function shelfLocationKey(x: number, y: number): string {
   return `${x},${y}`;
+}
+
+/** shelfLocations マップのキー（"x,y"）から棚セル一覧を復元する（周回ごとの新リスト生成に再利用）。 */
+export function shelfCellsFromLocationMap(
+  shelfLocations: Record<string, number>,
+): { x: number; y: number }[] {
+  return Object.keys(shelfLocations).map((key) => {
+    const [x, y] = key.split(',').map(Number);
+    return { x, y };
+  });
 }
 
 const UPPER_SHELF_YS = [2, 3, 4, 5] as const;

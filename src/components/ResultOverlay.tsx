@@ -1,5 +1,6 @@
 import { RotateCcw } from 'lucide-react';
 import type { GameState } from '../game/constants';
+import { computeLapAttackScore } from '../game/engine';
 import {
   computePlayerRank,
   computeTotalCoins,
@@ -15,6 +16,13 @@ interface Props {
 const CELEBRATION_SPARKS = 24;
 
 export function ResultOverlay({ game, onRestart }: Props) {
+  if (game.phase === 'timeUp') {
+    return <LapAttackResult game={game} onRestart={onRestart} />;
+  }
+  return <RaceResult game={game} onRestart={onRestart} />;
+}
+
+function RaceResult({ game, onRestart }: Props) {
   const won = game.phase === 'won';
   const rank = computePlayerRank(game);
   const isFirst = rank === 1;
@@ -82,6 +90,70 @@ export function ResultOverlay({ game, onRestart }: Props) {
                 ◎
               </span>
               <span className="result-stat-value result-stat-value--coins">{coinsDisplay}</span>
+            </dd>
+          </div>
+        </dl>
+
+        <button type="button" className="result-replay-btn" onClick={onRestart}>
+          <RotateCcw className="result-replay-icon" aria-hidden />
+          もう一度遊ぶ
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function LapAttackResult({ game, onRestart }: Props) {
+  const score = computeLapAttackScore(game);
+  const active = game.phase === 'timeUp';
+
+  const picksDisplay = useCountUp(score.picks, active, 680, 320);
+  const lapsDisplay = useCountUp(score.laps, active, 680, 500);
+  const totalDisplay = useCountUp(score.total, active, 900, 820);
+
+  return (
+    <div className="result-overlay" role="dialog" aria-modal="true" aria-labelledby="result-title">
+      <div className="result-dialog">
+        <header className="result-header">
+          <p className="result-report-label">本日の作業実績報告書（タイムアタック）</p>
+          <p id="result-title" className="result-title" style={{ color: 'var(--color-caution-yellow)' }}>
+            TIME UP!
+          </p>
+        </header>
+
+        <dl className="result-stats">
+          <div className="result-stat">
+            <dt>総ピック数</dt>
+            <dd>
+              <span className="result-stat-value result-stat-value--combo">{picksDisplay}</span>
+              <span className="result-stat-unit">点</span>
+            </dd>
+          </div>
+          <div className="result-stat">
+            <dt>周回数</dt>
+            <dd>
+              <span className="result-stat-value result-stat-value--rank" style={{ color: 'var(--color-ui-blue)' }}>
+                {lapsDisplay}
+              </span>
+              <span className="result-stat-unit">周</span>
+            </dd>
+          </div>
+          <div className="result-stat">
+            <dt>ヒヤリハット</dt>
+            <dd>
+              <span className="result-stat-value result-stat-value--nearmiss">
+                {game.playerNearMissCount}
+              </span>
+              <span className="result-stat-unit">件</span>
+            </dd>
+          </div>
+          <div className="result-stat result-stat--coins">
+            <dt>合計スコア</dt>
+            <dd>
+              <span className="result-coin-icon" aria-hidden>
+                ◎
+              </span>
+              <span className="result-stat-value result-stat-value--coins">{totalDisplay}</span>
             </dd>
           </div>
         </dl>

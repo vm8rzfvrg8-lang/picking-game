@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { GameState, DEFAULT_CPU_COUNT, DEFAULT_PICK_COUNT, PLAYER_COOLDOWN_MS, TILE } from './game/constants';
+import { GameState, GameMode, DEFAULT_CPU_COUNT, DEFAULT_PICK_COUNT, PLAYER_COOLDOWN_MS, TILE } from './game/constants';
 import { getComboCanvasColor, getComboMoveCooldown } from './game/combo';
 import { computeCameraTransform, cullBoundsFromCamera, gridDecorOffset, type CameraState, type CullBounds } from './game/camera';
 import { Difficulty } from './game/difficulty';
@@ -131,6 +131,7 @@ export default function App() {
   const [difficulty, setDifficulty] = useState<Difficulty>('normal');
   const [cpuCount, setCpuCount] = useState(DEFAULT_CPU_COUNT);
   const [pickCount, setPickCount] = useState(DEFAULT_PICK_COUNT);
+  const [mode, setMode] = useState<GameMode>('raceToGoal');
   const gameRef = useRef(game);
   gameRef.current = game;
 
@@ -262,7 +263,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (game.phase === 'won' || game.phase === 'lost') {
+    if (game.phase === 'won' || game.phase === 'lost' || game.phase === 'timeUp') {
       fadeOutBgm();
     }
   }, [game.phase]);
@@ -304,7 +305,7 @@ export default function App() {
     countdownActiveRef.current = false;
     setCountdownLabel(null);
     stopBgm();
-    const g = newGame(undefined, difficulty, SkillType.SuperSpeed, cpuCount, pickCount);
+    const g = newGame(undefined, difficulty, SkillType.SuperSpeed, cpuCount, pickCount, mode);
     setGame(g);
     gameRef.current = g;
     playerVisualRef.current = { x: g.player.x, y: g.player.y };
@@ -315,7 +316,7 @@ export default function App() {
     touchDirRef.current = null;
     resetVfx(vfxRef.current);
     goalFxDoneRef.current = false;
-  }, [difficulty, cpuCount, pickCount, clearCountdownTimers]);
+  }, [difficulty, cpuCount, pickCount, mode, clearCountdownTimers]);
 
   const beginTutorial = useCallback(() => {
     unlockAudio();
@@ -337,7 +338,7 @@ export default function App() {
 
   const beginGame = useCallback(() => {
     unlockAudio();
-    const g = startPlaying(newGame(undefined, difficulty, SkillType.SuperSpeed, cpuCount, pickCount));
+    const g = startPlaying(newGame(undefined, difficulty, SkillType.SuperSpeed, cpuCount, pickCount, mode));
     gameRef.current = g;
     playerVisualRef.current = { x: g.player.x, y: g.player.y };
     rivalVisualRefs.current = {};
@@ -348,7 +349,7 @@ export default function App() {
     goalFxDoneRef.current = false;
     setGame(g);
     startRaceCountdown();
-  }, [difficulty, cpuCount, pickCount, startRaceCountdown]);
+  }, [difficulty, cpuCount, pickCount, mode, startRaceCountdown]);
 
   const toggleMute = useCallback(() => {
     setMutedState((m) => {
@@ -804,6 +805,9 @@ export default function App() {
         {isGameplay && (
           <GameplayTopBar
             elapsedMs={game.elapsed}
+            mode={game.mode}
+            raceTimeRemainingMs={game.raceTimeRemainingMs}
+            lapCount={game.lapCount}
             muted={muted}
             onToggleMute={toggleMute}
             onOpenAudioSettings={() => setAudioSettingsOpen(true)}
@@ -820,7 +824,7 @@ export default function App() {
           {game.phase === 'tutorial' && (
             <TutorialScene snapshot={tutorialSnapshot} onQuit={handleQuitTutorial} />
           )}
-          {(game.phase === 'won' || game.phase === 'lost') && (
+          {(game.phase === 'won' || game.phase === 'lost' || game.phase === 'timeUp') && (
             <ResultOverlay game={game} onRestart={resetGame} />
           )}
         </div>
@@ -858,9 +862,11 @@ export default function App() {
             difficulty={difficulty}
             cpuCount={cpuCount}
             pickCount={pickCount}
+            mode={mode}
             onPickCountChange={setPickCount}
             onDifficultyChange={setDifficulty}
             onCpuCountChange={setCpuCount}
+            onModeChange={setMode}
             onStart={beginGame}
             onTutorial={beginTutorial}
             onOpenAudioSettings={() => setAudioSettingsOpen(true)}

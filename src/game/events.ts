@@ -67,7 +67,11 @@ export type GameEvent =
   | { type: 'musouComplete'; x: number; y: number }
   | { type: 'jamSignal'; x: number; y: number; radius: number }
   /** 「大きい」空中ノックバック（波動威圧/無双着地衝撃波/相打ちクラッシュ）が着地した瞬間。 */
-  | { type: 'airborneLanding'; who: 'player' | 'rival'; rivalId?: number; x: number; y: number };
+  | { type: 'airborneLanding'; who: 'player' | 'rival'; rivalId?: number; x: number; y: number }
+  /** モードA（周回制）: 制限時間が0になった瞬間。 */
+  | { type: 'timeUp' }
+  /** モードA（周回制）: 受付で納品書を更新し、次の周回へ進んだ瞬間。演出/SEフックのプレースホルダー。 */
+  | { type: 'lapComplete'; lap: number };
 
 export interface StepResult {
   state: import('./constants').GameState;

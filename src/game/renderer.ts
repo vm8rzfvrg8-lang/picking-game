@@ -13,6 +13,7 @@ import {
 } from './topHeaderBackground';
 import { drawFlowArrow, drawMainAisleCenterLine, flowAt, isWrongWay } from './flow';
 import { isGoalCell, isShelf, isStartCorridorX, isStartLineColumn, LEFT_SHELF_ROUTE_X, MAIN_AISLE_Y_BOTTOM, shelfLocationKey, START_ZONE_X_MIN } from './levelgen';
+import { getCurrentNavTarget } from './engine';
 import { PALETTE, paletteAlpha } from './palette';
 import { drawTraps, drawBananaPeelAt, isBananaPeelVisible, BANANA_PEEL_FADE_MS } from './traps';
 
@@ -732,30 +733,10 @@ export function drawOffscreenTargetIndicator(
   if (state.phase !== 'playing' && state.phase !== 'tutorial') return;
   if (state.player.jamGuideHiddenMs > 0) return;
 
-  let targetGX: number | null = null;
-  let targetGY: number | null = null;
-
-  const pt = state.targets[state.currentTarget];
-  if (pt && !pt.done) {
-    targetGX = pt.x;
-    targetGY = pt.y;
-  } else if (state.currentTarget >= state.pickCount && state.goals.length > 0) {
-    let nearest = state.goals[0];
-    let nearestDistSq = Infinity;
-    for (const g of state.goals) {
-      const dx = g.x - state.player.x;
-      const dy = g.y - state.player.y;
-      const distSq = dx * dx + dy * dy;
-      if (distSq < nearestDistSq) {
-        nearestDistSq = distSq;
-        nearest = g;
-      }
-    }
-    targetGX = nearest.x;
-    targetGY = nearest.y;
-  }
-
-  if (targetGX == null || targetGY == null) return;
+  const navTarget = getCurrentNavTarget(state);
+  if (!navTarget) return;
+  const targetGX = navTarget.x;
+  const targetGY = navTarget.y;
 
   const wx = gridWorldX(targetGX) + TILE / 2;
   const wy = gridWorldY(targetGY) + TILE / 2;

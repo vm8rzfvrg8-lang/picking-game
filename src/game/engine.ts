@@ -2,6 +2,7 @@ import {
   Facing,
   GameState,
   Phase,
+  GameMode,
   clampPickCount,
   DEFAULT_PICK_COUNT,
   PICK_DURATION_MS,
@@ -17,6 +18,9 @@ import {
   RIVAL_UNSTICK_MOVE_COUNT,
   RIVAL_PUSH_STUCK_MS,
   clampCpuCount,
+  LAP_ATTACK_TIME_LIMIT_MS,
+  LAP_BONUS_SCORE,
+  GRID_H,
 } from './constants';
 import { getDifficultyConfig, type DifficultyConfig } from './difficulty';
 import { HitType, PlayerState, getPlayerCombatState, getRivalCombatState } from './combat';
@@ -64,9 +68,12 @@ import {
   generateLibrary,
   GOAL_CELLS,
   isGoalCell,
+  isInStartHall,
   isShelf,
   isWalkable,
   makeRng,
+  shelfCellsFromLocationMap,
+  START_LINE_X,
 } from './levelgen';
 import {
   createKnockbackState,
@@ -188,6 +195,7 @@ export function newGame(
   selectedSkill: SkillType = SkillType.SuperSpeed,
   cpuCount: number = DEFAULT_CPU_COUNT,
   pickCount: number = DEFAULT_PICK_COUNT,
+  mode: GameMode = 'raceToGoal',
 ): GameState {
   const count = clampCpuCount(cpuCount);
   const picks = clampPickCount(pickCount);
@@ -264,6 +272,12 @@ export function newGame(
     musouRunIndex: 0,
     musouStepAccum: 0,
     musouFadeMs: 0,
+    mode,
+    raceTimeLimitMs: LAP_ATTACK_TIME_LIMIT_MS,
+    raceTimeRemainingMs: LAP_ATTACK_TIME_LIMIT_MS,
+    lapCount: 0,
+    lapReturning: false,
+    totalPicksAllLaps: 0,
   };
 }
 
@@ -273,6 +287,10 @@ export function startPlaying(s: GameState): GameState {
     phase: 'playing' as Phase,
     skills: createInitialPlayerSkills(),
     rivalSkills: Array.from({ length: s.cpuCount }, () => createInitialSkills()),
+    raceTimeRemainingMs: s.raceTimeLimitMs,
+    lapCount: 0,
+    lapReturning: false,
+    totalPicksAllLaps: 0,
     version: s.version + 1,
   };
 }
@@ -289,7 +307,7 @@ export function enterTutorial(s: GameState): GameState {
 
 export function returnToStart(s: GameState): GameState {
   return {
-    ...newGame(s.seed, s.difficulty, s.selectedSkill, s.cpuCount, s.pickCount),
+    ...newGame(s.seed, s.difficulty, s.selectedSkill, s.cpuCount, s.pickCount, s.mode),
     phase: 'start' as Phase,
   };
 }
@@ -306,6 +324,53 @@ export function directionTowardTarget(state: GameState): Direction | null {
   if (dy === 1) return 'down';
   if (dy === -1) return 'up';
   return null;
+}
+
+/**
+ * ナビゲーションUI（オフスクリーン矢印・棚グロー等）が共通で参照する「次に向かうべき地点」。
+ * - 通常時: 次のピック対象の棚。
+ * - raceToGoal: リスト完走後は最寄りのゴール。
+ * - lapAttack（モードA）: リスト完走後（lapReturning中）は受付（スタートハル）へ帰還する方向。
+ */
+export function getCurrentNavTarget(state: GameState): { x: number; y: number } | null {
+  const pt = state.targets[state.currentTarget];
+  if (pt && !pt.done) return { x: pt.x, y: pt.y };
+
+  if (state.mode === 'lapAttack') {
+    if (!state.lapReturning) return null;
+    const y = Math.max(1, Math.min(GRID_H - 2, state.player.y));
+    return { x: START_LINE_X, y };
+  }
+
+  if (state.currentTarget >= state.pickCount && state.goals.length > 0) {
+    let nearest = state.goals[0];
+    let nearestDistSq = Infinity;
+    for (const g of state.goals) {
+      const dx = g.x - state.player.x;
+      const dy = g.y - state.player.y;
+      const distSq = dx * dx + dy * dy;
+      if (distSq < nearestDistSq) {
+        nearestDistSq = distSq;
+        nearest = g;
+      }
+    }
+    return { x: nearest.x, y: nearest.y };
+  }
+  return null;
+}
+
+/** モードA（周回制）のスコア内訳。ピック総数 ＋ (周回数 × ボーナス点)。 */
+export interface LapAttackScore {
+  picks: number;
+  laps: number;
+  bonus: number;
+  total: number;
+}
+
+export function computeLapAttackScore(state: GameState): LapAttackScore {
+  const picks = state.totalPicksAllLaps + Math.min(state.currentTarget, state.targets.length);
+  const bonus = state.lapCount * LAP_BONUS_SCORE;
+  return { picks, laps: state.lapCount, bonus, total: picks + bonus };
 }
 
 export function isPickInput(state: GameState, dir: Direction | null): boolean {
@@ -2294,14 +2359,18 @@ export function step(state: GameState, input: Input, dtMs: number): StepResult {
 
   s = resolveTrapEntries(s, prevPlayerCell, prevRivalCells, events);
 
-  if (s.phase === 'playing' && s.currentTarget >= s.pickCount) {
+  if (s.mode === 'lapAttack') {
+    s = stepLapAttackLoop(s, events);
+  }
+
+  if (s.mode === 'raceToGoal' && s.phase === 'playing' && s.currentTarget >= s.pickCount) {
     if (isGoalCell(s.grid, s.player.x, s.player.y)) {
       s = registerFinish(s, { kind: 'player' });
       events.push({ type: 'win' });
       s.phase = 'won';
     }
   }
-  if (s.phase === 'playing' && s.rivals.some((r) => r.reachedGoal)) {
+  if (s.mode === 'raceToGoal' && s.phase === 'playing' && s.rivals.some((r) => r.reachedGoal)) {
     const finisher = s.rivals.find((r) => r.reachedGoal);
     if (finisher) {
       s = registerFinish(s, { kind: 'rival', id: finisher.id });
@@ -2310,7 +2379,48 @@ export function step(state: GameState, input: Input, dtMs: number): StepResult {
     s.phase = 'lost';
   }
 
+  if (s.mode === 'lapAttack' && s.phase === 'playing') {
+    s.raceTimeRemainingMs = Math.max(0, s.raceTimeRemainingMs - dtMs);
+    if (s.raceTimeRemainingMs <= 0) {
+      events.push({ type: 'timeUp' });
+      s.phase = 'timeUp';
+    }
+  }
+
   return { state: s, events };
+}
+
+/**
+ * モードA（周回制）のコアループ。
+ * 1) リストを完走したら「受付へ帰還中」フラグを立てる（この間、ナビゲーションは getCurrentNavTarget 経由で受付方向を指す）。
+ * 2) 帰還中に受付（スタートハル）へ入ったら、完走分をスコアに加算・周回数を+1し、新しい納品書（リスト）を生成して次周回へ進む。
+ */
+function stepLapAttackLoop(s: GameState, events: GameEvent[]): GameState {
+  if (s.phase !== 'playing') return s;
+
+  if (!s.lapReturning && s.currentTarget >= s.pickCount) {
+    s = { ...s, lapReturning: true };
+  }
+
+  if (s.lapReturning && isInStartHall(s.player.x)) {
+    const lapCount = s.lapCount + 1;
+    // seedと周回数から新しいRNGを都度導出することで、GameStateに関数（ステートフルなRNG）を持たせずに
+    // 決定論的な（再現可能な）ランダム性を保つ。
+    const lapRng = makeRng(s.seed + lapCount * 1000003);
+    const shelfCells = shelfCellsFromLocationMap(s.shelfLocations);
+    const targets = assignTargets(shelfCells, s.shelfLocations, lapRng, s.pickCount);
+    s = {
+      ...s,
+      totalPicksAllLaps: s.totalPicksAllLaps + s.targets.length,
+      lapCount,
+      targets,
+      currentTarget: 0,
+      lapReturning: false,
+    };
+    events.push({ type: 'lapComplete', lap: lapCount });
+  }
+
+  return s;
 }
 
 function stepOneRival(

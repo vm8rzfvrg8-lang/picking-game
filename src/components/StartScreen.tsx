@@ -14,15 +14,19 @@ import {
   MAX_CPU_COUNT,
   MIN_CPU_COUNT,
   PICK_COUNT_OPTIONS,
+  LAP_ATTACK_TIME_LIMIT_MS,
+  type GameMode,
 } from '../game/constants';
 
 interface Props {
   difficulty: Difficulty;
   cpuCount: number;
   pickCount: number;
+  mode: GameMode;
   onDifficultyChange: (d: Difficulty) => void;
   onCpuCountChange: (count: number) => void;
   onPickCountChange: (count: number) => void;
+  onModeChange: (m: GameMode) => void;
   onStart: () => void;
   onTutorial: () => void;
   onOpenAudioSettings?: () => void;
@@ -33,6 +37,15 @@ const CPU_COUNTS = Array.from(
   { length: MAX_CPU_COUNT - MIN_CPU_COUNT + 1 },
   (_, i) => MIN_CPU_COUNT + i,
 );
+
+const MODES: { id: GameMode; label: string; desc: string }[] = [
+  { id: 'raceToGoal', label: 'クラシック', desc: 'CPUと競争しゴールへ' },
+  {
+    id: 'lapAttack',
+    label: 'タイムアタック🆕',
+    desc: `制限時間${Math.round(LAP_ATTACK_TIME_LIMIT_MS / 1000)}秒で何周ピックできるか`,
+  },
+];
 
 function RulesModal({ onClose }: { onClose: () => void }) {
   useEffect(() => {
@@ -123,9 +136,11 @@ export function StartScreen({
   difficulty,
   cpuCount,
   pickCount,
+  mode,
   onDifficultyChange,
   onCpuCountChange,
   onPickCountChange,
+  onModeChange,
   onStart,
   onTutorial,
   onOpenAudioSettings,
@@ -166,6 +181,37 @@ export function StartScreen({
 
           {/* Options */}
           <div className="start-screen-options grid min-h-0 shrink grid-cols-1 gap-2 sm:gap-3">
+            {/* Mode */}
+            <div className="start-panel flex min-h-0 flex-col rounded-xl border border-[#2a3a5d] bg-[#0c1530] p-2 sm:p-3">
+              <p className="mb-1.5 shrink-0 text-[10px] font-bold text-[#cfe0ff] sm:text-xs">
+                モード
+              </p>
+              <div className="grid min-h-0 flex-1 grid-cols-2 gap-1 sm:gap-1.5">
+                {MODES.map((m) => {
+                  const active = m.id === mode;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => onModeChange(m.id)}
+                      className={`rounded-md border px-1.5 py-1.5 text-left transition sm:py-2 ${
+                        active
+                          ? 'border-[#ffd93d] bg-[#ffd93d]/15 text-[#ffd93d]'
+                          : 'border-[#2a3a5d] bg-[#121a33] text-[#9fb0d8] hover:border-[#3a4a6d]'
+                      }`}
+                    >
+                      <span className="block text-[9px] font-black leading-tight sm:text-[11px]">
+                        {m.label}
+                      </span>
+                      <span className="mt-0.5 block text-[8px] leading-snug text-[#9fb0d8] sm:text-[9px]">
+                        {m.desc}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* Difficulty */}
             <div className="start-panel flex min-h-0 flex-col rounded-xl border border-[#2a3a5d] bg-[#0c1530] p-2 sm:p-3">
               <p className="mb-1.5 shrink-0 text-[10px] font-bold text-[#cfe0ff] sm:text-xs">

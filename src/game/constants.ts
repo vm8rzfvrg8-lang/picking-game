@@ -150,7 +150,19 @@ export type { Difficulty } from './difficulty';
 export type { PlayerSkillsState, SkillState, SkillType } from './skills';
 export { SkillType } from './skills';
 
-export type Phase = 'start' | 'tutorial' | 'playing' | 'won' | 'lost';
+export type Phase = 'start' | 'tutorial' | 'playing' | 'won' | 'lost' | 'timeUp';
+
+/**
+ * ゲームモード。
+ * - raceToGoal: 既存モード（Nピック後にゴールへ到達して決着）。
+ * - lapAttack: モードA（制限時間内の周回制）。リスト完走→受付へ帰還→新リストで次周回。
+ */
+export type GameMode = 'raceToGoal' | 'lapAttack';
+
+/** モードA: デフォルトの制限時間（ms）。 */
+export const LAP_ATTACK_TIME_LIMIT_MS = 90000;
+/** モードA: 1周回完了ごとのボーナス点。 */
+export const LAP_BONUS_SCORE = 20;
 
 /** CPU body colors (index 0–6) — anchored to shared palette. */
 export const RIVAL_PALETTE = [
@@ -225,6 +237,19 @@ export interface GameState {
   musouStepAccum: number;
   /** Fade-out timer after 無双疾走 arrival (ms). */
   musouFadeMs: number;
+
+  /** ゲームモード（既定は既存モードと同じ raceToGoal）。 */
+  mode: GameMode;
+  /** モードA: 制限時間の初期値（ms）。 */
+  raceTimeLimitMs: number;
+  /** モードA: 残り時間（ms）。0になったら phase が 'timeUp' になる。 */
+  raceTimeRemainingMs: number;
+  /** モードA: 完了した周回数。 */
+  lapCount: number;
+  /** モードA: 現在のリストを完走し、受付（スタートハル）へ帰還中かどうか。 */
+  lapReturning: boolean;
+  /** モードA: 完走済みの周回すべてを合計したピック数（currentTargetは周回ごとに0へリセットされるため別集計）。 */
+  totalPicksAllLaps: number;
 }
 
 export function clampCpuCount(count: number): number {
