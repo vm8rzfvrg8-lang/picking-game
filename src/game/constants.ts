@@ -123,7 +123,7 @@ export const RIVAL_STUCK_DETECT_MS = 460;
 export const RIVAL_UNSTICK_MOVE_COUNT = 2;
 /** Push deadlock: yield after this long unable to advance past a blocker. */
 export const RIVAL_PUSH_STUCK_MS = 200;
-export const PLAYER_COOLDOWN_MS = 130; // player move cooldown
+export const PLAYER_COOLDOWN_MS = 160; // player move cooldown
 export const COLLISION_STUN_MS = 1500; // legacy fallback
 export const COLLISION_STUN_LOSER_MS = 800;
 export const COLLISION_STUN_WINNER_MS = 300;
