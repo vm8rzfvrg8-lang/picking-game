@@ -91,6 +91,12 @@ export const sfx = {
   bananaPeel(seed = 0) {
     audioManager.playBananaPeel(seed);
   },
+  /** モードA: 周回完了（受付で新しい納品書を受け取った）ときの短いファンファーレ。 */
+  lapComplete() {
+    audioManager.playRetroBlip(660, 0.1, 'square', 0.16, 880);
+    window.setTimeout(() => audioManager.playRetroBlip(880, 0.12, 'square', 0.18), 90);
+    window.setTimeout(() => audioManager.playRetroBlip(1047, 0.16, 'triangle', 0.16), 180);
+  },
 };
 
 export function playSkillSfx(skill: SkillType) {

@@ -84,6 +84,7 @@ import {
   clearMusouTrail,
   tickMusouVisuals,
   triggerJamLightning,
+  triggerLapComplete,
   triggerSkillClashFx,
   drawHadouAura,
   drawRivalSkillBurst,
@@ -515,6 +516,10 @@ export default function App() {
           sfx.win();
           triggerWinBurst(vfx, res.state.player.x, res.state.player.y);
         } else if (ev.type === 'lose') sfx.bump();
+        else if (ev.type === 'lapComplete') {
+          sfx.lapComplete();
+          triggerLapComplete(vfx, res.state.player.x, res.state.player.y, ev.lap);
+        }
       }
       if (
         res.state.currentTarget >= res.state.pickCount &&

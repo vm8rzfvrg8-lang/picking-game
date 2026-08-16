@@ -73,6 +73,7 @@ import {
   isWalkable,
   makeRng,
   shelfCellsFromLocationMap,
+  START_HALL_CELLS,
   START_LINE_X,
 } from './levelgen';
 import {
@@ -447,18 +448,19 @@ function pickShelfApproachDistMap(
 }
 
 /** BFS distance map toward the nearest reachable goal cell. */
-function pickGoalDistMap(
+function pickNearestDistMap(
   grid: GameState['grid'],
+  cells: readonly { x: number; y: number }[],
   fromX: number,
   fromY: number,
 ): number[][] | null {
   let bestD = Infinity;
   let dist: number[][] | null = null;
   let scans = 0;
-  for (const g of GOAL_CELLS) {
+  for (const c of cells) {
     scans++;
     if (scans > MAX_LOOP_ITERATIONS_PER_FRAME) break;
-    const dmap = bfsDistances(grid, g.x, g.y);
+    const dmap = bfsDistances(grid, c.x, c.y);
     const d = dmap[fromY]?.[fromX] ?? -1;
     if (d >= 0 && d < bestD) {
       bestD = d;
@@ -466,6 +468,23 @@ function pickGoalDistMap(
     }
   }
   return dist;
+}
+
+function pickGoalDistMap(
+  grid: GameState['grid'],
+  fromX: number,
+  fromY: number,
+): number[][] | null {
+  return pickNearestDistMap(grid, GOAL_CELLS, fromX, fromY);
+}
+
+/** モードA: CPUの周回帰還先（スタートハル）への経路探索。GOAL_CELLSの左側ミラー版。 */
+function pickStartHallDistMap(
+  grid: GameState['grid'],
+  fromX: number,
+  fromY: number,
+): number[][] | null {
+  return pickNearestDistMap(grid, START_HALL_CELLS, fromX, fromY);
 }
 
 function crowdPenaltyAt(
@@ -876,6 +895,8 @@ function rivalPathStep(
       return { rival: r, collision: false, attemptDir: null, rivalRivalCollision: null };
     }
     dist = pickShelfApproachDistMap(s.grid, t.x, t.y, r.x, r.y, r.id, r.routeSeed);
+  } else if (s.mode === 'lapAttack') {
+    dist = pickStartHallDistMap(s.grid, r.x, r.y);
   } else {
     dist = pickGoalDistMap(s.grid, r.x, r.y);
   }
@@ -2566,7 +2587,16 @@ function stepOneRival(
   }
 
   if (r.currentTarget >= s.pickCount) {
-    if (isGoalCell(s.grid, r.x, r.y)) {
+    if (s.mode === 'lapAttack') {
+      if (isInStartHall(r.x)) {
+        // モードA: CPUもプレイヤーと同様に周回する（受付で新しい納品リストを受け取る）。
+        const shelfCells = shelfCellsFromLocationMap(s.shelfLocations);
+        r.targets = assignTargets(shelfCells, s.shelfLocations, Math.random, s.pickCount);
+        r.currentTarget = 0;
+        return { rival: r, collision, attemptDir, rivalRivalCollision: null };
+      }
+      // まだ帰還中 — 下の移動処理で pickStartHallDistMap を使って受付へ向かう。
+    } else if (isGoalCell(s.grid, r.x, r.y)) {
       r.reachedGoal = true;
       return { rival: r, collision, attemptDir, rivalRivalCollision: null };
     }

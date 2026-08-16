@@ -149,6 +149,12 @@ export const GOAL_CELLS = [
   { x: GRID_W - 1, y: MAIN_AISLE_Y_BOTTOM },
 ] as const;
 
+/** Start-hall BFS seed cells (mirrors GOAL_CELLS on the left) — used by Mode A CPU lap loop. */
+export const START_HALL_CELLS = [
+  { x: START_LINE_X, y: MAIN_AISLE_Y_TOP },
+  { x: START_LINE_X, y: MAIN_AISLE_Y_BOTTOM },
+] as const;
+
 export function makeRng(seed: number) {
   return () => {
     seed |= 0;

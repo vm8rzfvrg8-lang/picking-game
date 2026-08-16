@@ -501,6 +501,38 @@ export function triggerComboPop(
   }
 }
 
+/** モードA: 周回完了時のポップテキスト＋バースト（受付で新しい納品書を受け取った瞬間）。 */
+export function triggerLapComplete(vfx: VfxState, gx: number, gy: number, lap: number) {
+  const cx = gx * TILE + TILE / 2;
+  const cy = gy * TILE + TILE / 2;
+
+  vfx.popTexts.push({
+    x: cx,
+    y: cy - 30,
+    timer: 1000,
+    label: `${lap}周目スタート！`,
+    color: PALETTE.cautionYellow,
+    fontPx: 12,
+  });
+
+  const burstColors = [PALETTE.cautionYellow, PALETTE.uiBlue, PALETTE.pixelWhite];
+  for (let i = 0; i < 16; i++) {
+    const ang = (i / 16) * Math.PI * 2;
+    const spd = 40 + Math.random() * 80;
+    vfx.particles.push({
+      x: cx,
+      y: cy,
+      vx: Math.cos(ang) * spd,
+      vy: Math.sin(ang) * spd - 30,
+      life: 450 + Math.random() * 300,
+      maxLife: 750,
+      color: burstColors[i % burstColors.length],
+      size: 2 + Math.random() * 2,
+      gravity: 70,
+    });
+  }
+}
+
 const PICK_ORB_COLORS = [
   { body: PALETTE.cautionYellow, highlight: '#fff5a8' },
   { body: PALETTE.safetyOrange, highlight: PALETTE.cautionYellow },
