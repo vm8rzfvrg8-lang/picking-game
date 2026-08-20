@@ -57,6 +57,8 @@ export interface RivalEntity {
   pickProgress: number; // 0..1
   isPicking: boolean;
   reachedGoal: boolean;
+  /** モードA（周回制）: 受付へ帰還して新しい納品リストを受け取った回数。 */
+  lapCount: number;
   lastMoveDir: Direction | null;
   allowWrongWay: boolean; // CPU shortcut mode
   pickWaitTimer: number; // ms until pick starts (easy delay)

@@ -131,6 +131,7 @@ function createRivalEntity(
     pickProgress: 0,
     isPicking: false,
     reachedGoal: false,
+    lapCount: 0,
     lastMoveDir: null,
     allowWrongWay: false,
     pickWaitTimer: 0,
@@ -2593,6 +2594,7 @@ function stepOneRival(
         const shelfCells = shelfCellsFromLocationMap(s.shelfLocations);
         r.targets = assignTargets(shelfCells, s.shelfLocations, Math.random, s.pickCount);
         r.currentTarget = 0;
+        r.lapCount += 1;
         return { rival: r, collision, attemptDir, rivalRivalCollision: null };
       }
       // まだ帰還中 — 下の移動処理で pickStartHallDistMap を使って受付へ向かう。

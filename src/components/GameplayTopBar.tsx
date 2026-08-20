@@ -41,7 +41,7 @@ export function GameplayTopBar({
       </div>
       {isLapAttack && (
         <div className="flex items-center gap-1 rounded-md border border-[#ffd93d]/50 bg-[#3a2f0c]/90 px-1.5 py-0.5 text-[10px] font-bold text-[#ffd93d] backdrop-blur-sm">
-          周回 {lapCount ?? 0}
+          周回 {(lapCount ?? 0) + 1}
         </div>
       )}
       <button

@@ -501,7 +501,11 @@ export function triggerComboPop(
   }
 }
 
-/** モードA: 周回完了時のポップテキスト＋バースト（受付で新しい納品書を受け取った瞬間）。 */
+/**
+ * モードA: 周回完了時のポップテキスト＋バースト（受付で新しい納品書を受け取った瞬間）。
+ * `lap`は完了した周回数（GameState.lapCount、0始まり）。表示は「今から始まる周」を
+ * 1始まりで見せるため+1する（例: 1周目完了直後 → 「2周目スタート！」）。
+ */
 export function triggerLapComplete(vfx: VfxState, gx: number, gy: number, lap: number) {
   const cx = gx * TILE + TILE / 2;
   const cy = gy * TILE + TILE / 2;
@@ -510,7 +514,7 @@ export function triggerLapComplete(vfx: VfxState, gx: number, gy: number, lap: n
     x: cx,
     y: cy - 30,
     timer: 1000,
-    label: `${lap}周目スタート！`,
+    label: `${lap + 1}周目スタート！`,
     color: PALETTE.cautionYellow,
     fontPx: 12,
   });

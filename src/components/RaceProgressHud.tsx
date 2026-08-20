@@ -10,10 +10,20 @@ interface RacerMarker {
   isPlayer: boolean;
   color: string;
   rivalIndex?: number;
+  /** モードA（周回制）: 完了した周回数。raceToGoalモードでは常に0（未使用）。 */
+  lapCount: number;
 }
 
 function buildMarkers(game: GameState): RacerMarker[] {
   const goalCount = game.pickCount;
+  const lapAttack = game.mode === 'lapAttack';
+
+  // Lap attack: bar tracks pick progress within the current lap (0→1),
+  // not physical X position — position-based progress would run backwards
+  // while walking back to the start hall between laps, which reads as
+  // "losing ground" even though the player is doing great.
+  const lapProgress = (score: number) => (goalCount > 0 ? Math.min(1, score / goalCount) : 0);
+
   const playerAtGoal =
     game.currentTarget >= goalCount &&
     isGoalCell(game.grid, game.player.x, game.player.y);
@@ -21,10 +31,13 @@ function buildMarkers(game: GameState): RacerMarker[] {
   const markers: RacerMarker[] = [
     {
       id: 'player',
-      progress: courseProgressAt(game.grid, game.player.x, game.player.y, playerAtGoal),
+      progress: lapAttack
+        ? lapProgress(game.currentTarget)
+        : courseProgressAt(game.grid, game.player.x, game.player.y, playerAtGoal),
       score: game.currentTarget,
       isPlayer: true,
       color: PALETTE.uiBlue,
+      lapCount: lapAttack ? game.lapCount : 0,
     },
     ...game.rivals.map((rival) => {
       const atGoal =
@@ -34,16 +47,22 @@ function buildMarkers(game: GameState): RacerMarker[] {
       const palette = RIVAL_PALETTE[rival.id % RIVAL_PALETTE.length];
       return {
         id: `cpu-${rival.id}`,
-        progress: courseProgressAt(game.grid, rival.x, rival.y, atGoal),
+        progress: lapAttack
+          ? lapProgress(rival.currentTarget)
+          : courseProgressAt(game.grid, rival.x, rival.y, atGoal),
         score: rival.currentTarget,
         isPlayer: false,
         color: palette.body,
         rivalIndex: rival.id,
+        lapCount: lapAttack ? rival.lapCount : 0,
       };
     }),
   ];
 
   return markers.sort((a, b) => {
+    // Lap attack: overall standing is (laps completed, progress within lap),
+    // so whoever is truly ahead renders on top when icons overlap.
+    if (lapAttack && a.lapCount !== b.lapCount) return a.lapCount - b.lapCount;
     if (Math.abs(a.progress - b.progress) > 0.001) return a.progress - b.progress;
     return a.isPlayer ? 1 : -1;
   });
@@ -90,19 +109,36 @@ function PlayerProgressScore({
   );
 }
 
+/**
+ * Small corner badge showing the lap currently in progress (lap-attack mode only).
+ * `lapCount` is completed laps (0-indexed); display as 1-indexed "current lap".
+ */
+function LapBadge({ lapCount }: { lapCount: number }) {
+  return <span className="race-marker-lap-badge">{lapCount + 1}</span>;
+}
+
 /** Frontmost layer — player icon center on bar axis. */
-function PlayerProgressIcon({ progress }: { progress: number }) {
+function PlayerProgressIcon({ progress, lapCount, showLap }: { progress: number; lapCount: number; showLap: boolean }) {
   return (
     <div className="race-marker-anchor race-player-icon-anchor" style={progressLeft(progress)}>
       <div className="race-marker-icon-wrap race-marker-icon-wrap--player">
         <User className="race-marker-icon race-marker-icon--player" />
+        {showLap && <LapBadge lapCount={lapCount} />}
       </div>
     </div>
   );
 }
 
 /** Rival icon center on bar axis; score hangs below. */
-function RivalProgressMarker({ marker, stackOrder }: { marker: RacerMarker; stackOrder: number }) {
+function RivalProgressMarker({
+  marker,
+  stackOrder,
+  showLap,
+}: {
+  marker: RacerMarker;
+  stackOrder: number;
+  showLap: boolean;
+}) {
   return (
     <div
       className="race-marker-anchor race-marker-group--rival"
@@ -110,6 +146,7 @@ function RivalProgressMarker({ marker, stackOrder }: { marker: RacerMarker; stac
     >
       <div className="race-marker-icon-wrap" style={{ borderColor: marker.color }}>
         <Cpu className="race-marker-icon" style={{ color: marker.color }} />
+        {showLap && <LapBadge lapCount={marker.lapCount} />}
       </div>
       <span className="race-marker-score">{marker.score}</span>
     </div>
@@ -123,6 +160,7 @@ interface Props {
 export function RaceProgressHud({ game }: Props) {
   const markers = buildMarkers(game);
   const goalCount = game.pickCount;
+  const showLap = game.mode === 'lapAttack';
   const rivals = markers.filter((m) => !m.isPlayer);
   const player = markers.find((m) => m.isPlayer);
 
@@ -140,7 +178,7 @@ export function RaceProgressHud({ game }: Props) {
           <div className="game-race-hud-layer game-race-hud-layer--front">
             <div className="game-race-hud-marker-layer game-race-hud-marker-layer--rivals">
               {rivals.map((m, i) => (
-                <RivalProgressMarker key={m.id} marker={m} stackOrder={i + 1} />
+                <RivalProgressMarker key={m.id} marker={m} stackOrder={i + 1} showLap={showLap} />
               ))}
             </div>
             {player && (
@@ -153,7 +191,11 @@ export function RaceProgressHud({ game }: Props) {
                   />
                 </div>
                 <div className="game-race-hud-marker-layer game-race-hud-marker-layer--player-icon">
-                  <PlayerProgressIcon progress={player.progress} />
+                  <PlayerProgressIcon
+                    progress={player.progress}
+                    lapCount={player.lapCount}
+                    showLap={showLap}
+                  />
                 </div>
               </>
             )}

@@ -653,6 +653,29 @@ body {
   height: 0.5625rem;
 }
 
+/* Lap-attack: small corner badge on the icon showing completed lap count. */
+.race-marker-lap-badge {
+  position: absolute;
+  top: -0.28rem;
+  right: -0.28rem;
+  min-width: 0.75rem;
+  height: 0.75rem;
+  padding: 0 0.1rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid #000000;
+  background: var(--color-caution-yellow);
+  color: #000000;
+  font-family: 'Press Start 2P', monospace;
+  font-size: 6px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 1px 2px color-mix(in srgb, #000000 60%, transparent);
+  z-index: 1;
+}
+
 /* Back layer — trapezoid tab hangs below bar axis */
 .race-player-tab-anchor .race-marker-player-tab {
   position: absolute;
