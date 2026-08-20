@@ -48,8 +48,11 @@ import {
   buildOccupancyCheck,
   buildRadialKnockbackState,
   isAirborneKnockbackActive,
+  isSoftPassThrough,
   pickRadialLandingCell,
+  RANDOM_KB_DURATION_MS,
   RANDOM_KB_IMMUNE_MS,
+  RANDOM_KB_SOFT_PASS_AFTER_LAND_MS,
 } from './randomKnockback';
 import {
   applyRandomKnockbackToTarget,
@@ -79,6 +82,7 @@ import {
 import {
   createKnockbackState,
   facingFromKnockback,
+  isKnockbackMoving,
   tickKnockbackEntity,
   type KnockbackDirection,
   type KnockbackState,
@@ -146,6 +150,7 @@ function createRivalEntity(
     narrowCorridorSince: -1,
     knockback: null,
     knockbackImmuneMs: 0,
+    softPassThroughMs: 0,
     jamGuideHiddenMs: 0,
   };
 }
@@ -233,6 +238,7 @@ export function newGame(
       lastMoveDir: null,
       knockback: null,
       knockbackImmuneMs: 0,
+      softPassThroughMs: 0,
       jamGuideHiddenMs: 0,
     },
     rivals,
@@ -601,6 +607,19 @@ function applyRivalMove(
     if (isMusouRunning(s)) {
       return { rival: r, collision: false, attemptDir: null, rivalRivalCollision: null };
     }
+    if (isSoftPassThrough(s.player)) {
+      const fromX = r.x;
+      const fromY = r.y;
+      const next = {
+        ...r,
+        x: nx,
+        y: ny,
+        facing: FACING_FROM_DIR[moveDir],
+        lastMoveDir: moveDir,
+      };
+      events.push({ type: 'move', who: 'rival', fromX, fromY, dir: moveDir });
+      return { rival: next, collision: false, attemptDir: null, rivalRivalCollision: null };
+    }
     const slid = trySlidePast(s.player.x, s.player.y);
     if (slid) return slid;
     events.push({ type: 'bump', who: 'rival' });
@@ -609,6 +628,19 @@ function applyRivalMove(
   if (isCellOccupiedByRival(s, nx, ny, rivalIndex)) {
     const blockerIndex = findRivalIndexAt(s, nx, ny, rivalIndex);
     const blocker = blockerIndex !== null ? s.rivals[blockerIndex] : null;
+    if (blocker && isSoftPassThrough(blocker)) {
+      const fromX = r.x;
+      const fromY = r.y;
+      const next = {
+        ...r,
+        x: nx,
+        y: ny,
+        facing: FACING_FROM_DIR[moveDir],
+        lastMoveDir: moveDir,
+      };
+      events.push({ type: 'move', who: 'rival', fromX, fromY, dir: moveDir });
+      return { rival: next, collision: false, attemptDir: null, rivalRivalCollision: null };
+    }
     if (blocker) {
       const slid = trySlidePast(blocker.x, blocker.y);
       if (slid) return slid;
@@ -639,6 +671,7 @@ function resolveRivalOverlaps(s: GameState): GameState {
     for (let i = 0; i < rivals.length; i++) {
       for (let j = i + 1; j < rivals.length; j++) {
         if (rivals[i].x !== rivals[j].x || rivals[i].y !== rivals[j].y) continue;
+        if (isSoftPassThrough(rivals[i]) || isSoftPassThrough(rivals[j])) continue;
         const occupiers = rivals.map((rv) => ({ x: rv.x, y: rv.y }));
         let ax = rivals[i].x;
         let ay = rivals[i].y;
@@ -1242,10 +1275,10 @@ function applyCollision(
       { kind: 'rival', id: rival.id },
       events,
       facingToVector(player.facing),
+      {
+        softPassThroughMs: RANDOM_KB_DURATION_MS + RANDOM_KB_SOFT_PASS_AFTER_LAND_MS,
+      },
     );
-    rivals = s.rivals;
-    rival = rivals[rivalIndex];
-    player = { ...player, x: musouX, y: musouY, stun: 0 };
     return finishCollisionFx(s, player, rivals, rivalIndex, events, {
       type: 'collision',
       playerKnockedBack: false,
@@ -2240,7 +2273,9 @@ export function step(state: GameState, input: Input, dtMs: number): StepResult {
     const fromX = s.player.x;
     const fromY = s.player.y;
     s.player = { ...s.player, facing: FACING_FROM_DIR[input.dir] };
-    const blockingRival = s.rivals.findIndex((r) => r.x === nx && r.y === ny);
+    const blockingRival = s.rivals.findIndex(
+      (r) => r.x === nx && r.y === ny && !isSoftPassThrough(r),
+    );
     if (blockingRival >= 0) {
       collision = true;
       collisionRivalIndex = blockingRival;
@@ -2360,7 +2395,16 @@ export function step(state: GameState, input: Input, dtMs: number): StepResult {
     if (overlapSepIterations > MAX_LOOP_ITERATIONS_PER_FRAME) break;
     if (s.player.x !== s.rivals[i].x || s.player.y !== s.rivals[i].y) continue;
 
-    if (isMusouRunning(s)) {
+    if (isMusouRunning(s) || s.musouFadeMs > 0) {
+      continue;
+    }
+    // 威圧／爆走で飛ばした直後のすり抜け中、または空中ノックバック中は同マスを許容
+    if (
+      isSoftPassThrough(s.player) ||
+      isSoftPassThrough(s.rivals[i]) ||
+      isAirborneKnockbackActive(s.rivals[i]) ||
+      isKnockbackMoving(s.rivals[i].knockback)
+    ) {
       continue;
     }
 

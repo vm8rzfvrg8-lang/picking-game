@@ -34,7 +34,7 @@ export const TUTORIAL_STEP5_SUBSTEPS: TutorialSubStepConfig[] = [
   {
     subStep: 3,
     skill: SkillType.JamSignal,
-    instructionText: '「妨害電波」で相手の端末をフリーズさせよう！',
+    instructionText: '「電波」で相手の端末をフリーズさせよう！',
     checkClear: ({ stats }) => stats.step5JamSignalCleared,
   },
 ];

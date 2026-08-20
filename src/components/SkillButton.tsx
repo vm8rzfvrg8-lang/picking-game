@@ -51,9 +51,9 @@ const SKILL_TEXT: Record<SkillType, { light: string; dark: string }> = {
 type ButtonVisual = 'charging' | 'ready' | 'active' | 'waiting';
 
 const ACTION_LABEL: Record<SkillType, string> = {
-  [SkillType.SuperSpeed]: '疾走中!',
+  [SkillType.SuperSpeed]: '爆走中!',
   [SkillType.PushThrough]: '威圧中!',
-  [SkillType.JamSignal]: '発動!',
+  [SkillType.JamSignal]: '電波中!',
 };
 
 // 丸ボタンに立体感を出すためのベベル（内側ハイライト＋内側シャドウ）＋外側の浮き上がり影。

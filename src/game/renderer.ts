@@ -341,6 +341,109 @@ export function drawPlayerMarkerAt(
   ctx.restore();
 }
 
+/** 角丸本体ととんがりを1本のパスにしたポップ吹き出し。tailX/Y はとんがりの先端（話者の頭上）。 */
+export function drawPopSpeechBubble(
+  ctx: CanvasRenderingContext2D,
+  tailX: number,
+  tailY: number,
+  label: string,
+  blink: number,
+  alpha = 1,
+) {
+  ctx.save();
+  ctx.font = 'bold 8px "Press Start 2P", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const textW = ctx.measureText(label).width;
+  const padX = 8;
+  const bh = 18;
+  const bw = Math.ceil(textW + padX * 2);
+  const radius = 8;
+  const tailW = 14;
+  const tailH = 8;
+  const pulse = 1.05 + 0.07 * Math.sin(blink * Math.PI * 3);
+  const bob = Math.sin(blink * Math.PI * 2.4) * 1.8;
+
+  ctx.translate(tailX, tailY + bob);
+  ctx.scale(pulse, pulse);
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+
+  const trace = () => traceUnifiedSpeechBubble(ctx, bw, bh, radius, tailW, tailH);
+
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+  ctx.save();
+  ctx.translate(1.5, 2.2);
+  trace();
+  ctx.fill();
+  ctx.restore();
+
+  ctx.fillStyle = '#fff6c2';
+  ctx.strokeStyle = PALETTE.pixelBlack;
+  ctx.lineWidth = 2.4;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  trace();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+  roundRectFill(ctx, -bw / 2 + 4, -bh - tailH + 2, bw - 10, 5, 3);
+
+  const textY = -tailH - bh / 2;
+  ctx.fillStyle = PALETTE.pixelBlack;
+  ctx.fillText(label, 0.5, textY + 0.5);
+  ctx.fillStyle = '#3a2a00';
+  ctx.fillText(label, 0, textY);
+  ctx.restore();
+}
+
+/** 本体下辺の中央からとんがりが生える一体パス。先端が (0, 0)、本体はその上。 */
+function traceUnifiedSpeechBubble(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  r: number,
+  tailW: number,
+  tailH: number,
+) {
+  const left = -w / 2;
+  const right = w / 2;
+  const top = -h - tailH;
+  const bottom = -tailH;
+  const halfTail = Math.min(tailW / 2, w / 2 - r - 2);
+
+  ctx.beginPath();
+  ctx.moveTo(left + r, top);
+  ctx.lineTo(right - r, top);
+  ctx.quadraticCurveTo(right, top, right, top + r);
+  ctx.lineTo(right, bottom - r);
+  ctx.quadraticCurveTo(right, bottom, right - r, bottom);
+  ctx.lineTo(halfTail, bottom);
+  ctx.lineTo(0, 0);
+  ctx.lineTo(-halfTail, bottom);
+  ctx.lineTo(left + r, bottom);
+  ctx.quadraticCurveTo(left, bottom, left, bottom - r);
+  ctx.lineTo(left, top + r);
+  ctx.quadraticCurveTo(left, top, left + r, top);
+  ctx.closePath();
+}
+
+/** タイムアタック: リスト完走後、ホームへ納品書を取りに戻るあいだ頭上に出す吹き出し。 */
+export function drawHomeReturnSpeechBubble(
+  ctx: CanvasRenderingContext2D,
+  fx: number,
+  fy: number,
+  blink: number,
+) {
+  drawPopSpeechBubble(
+    ctx,
+    fx * TILE + TILE / 2,
+    fy * TILE - 18,
+    '納品書をとりにホームへ',
+    blink,
+  );
+}
+
 export function drawPickGaugeAt(
   ctx: CanvasRenderingContext2D,
   fx: number,
@@ -791,6 +894,24 @@ export function drawOffscreenTargetIndicator(
   ctx.lineJoin = 'round';
   ctx.stroke();
   ctx.restore();
+
+  if (state.lapReturning) {
+    const label = 'ホームへ';
+    const lx = Math.round(ix - cos * 22);
+    const ly = Math.round(iy - sin * 22);
+    ctx.save();
+    ctx.font = 'bold 8px "Press Start 2P", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const tw = ctx.measureText(label).width;
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
+    ctx.fillRect(lx - tw / 2 - 4, ly - 7, tw + 8, 14);
+    ctx.fillStyle = PALETTE.cautionYellow;
+    ctx.fillText(label, lx + 1, ly + 1);
+    ctx.fillStyle = PALETTE.pixelWhite;
+    ctx.fillText(label, lx, ly);
+    ctx.restore();
+  }
 }
 
 function drawGoals(

@@ -13,6 +13,8 @@ import {
   eraseFloorCell,
   applyRetroColorFilter,
   drawOffscreenTargetIndicator,
+  drawHomeReturnSpeechBubble,
+  drawPopSpeechBubble,
 } from './game/renderer';
 import { sfx, setMuted, unlockAudio, playSkillSfx, startBgm, fadeOutBgm, stopBgm, suspendAudioForBackground, resumeAudioFromBackground } from './game/sound';
 import { AudioSettingsModal } from './components/AudioSettingsModal';
@@ -733,7 +735,7 @@ export default function App() {
     );
   }, []);
 
-  // Keyboard: Enter/Space starts; R restarts on result; 1/2/3 use skills (無双疾走/覇道威圧/電波狂乱)
+  // Keyboard: Enter/Space starts; R restarts on result; 1/2/3 use skills (爆走/威圧/電波)
   // ※ Q/W/EはWASD移動（Wが上移動）と衝突するため、移動キーと重複しない数字キーに変更。
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -972,6 +974,17 @@ function drawSmoothEntities(
   }
 
   drawPlayerMarkerAt(ctx, playerVisual.x, py, blink);
+
+  if (state.mode === 'lapAttack' && state.lapReturning) {
+    drawHomeReturnSpeechBubble(ctx, playerVisual.x, py, blink);
+  }
+
+  const clerk = vfx.homeClerkSpeech;
+  if (clerk) {
+    const fadeIn = Math.min(1, (clerk.maxTimer - clerk.timer) / 160);
+    const fadeOut = Math.min(1, clerk.timer / 280);
+    drawPopSpeechBubble(ctx, clerk.x, clerk.y, clerk.label, blink, fadeIn * fadeOut);
+  }
 
   if (state.collisionFx > 0 && state.collisionPos) {
     drawCollisionFxAt(ctx, state.collisionPos.x, state.collisionPos.y, state.collisionFx);

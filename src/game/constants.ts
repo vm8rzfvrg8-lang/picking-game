@@ -40,6 +40,8 @@ export interface PlayerEntity {
   knockback: KnockbackState | null;
   /** Immunity to random knockback while > 0 (ms). */
   knockbackImmuneMs: number;
+  /** 威圧等で飛ばされたあと、他キャラがマスをすり抜けられる残り時間（ms）。 */
+  softPassThroughMs: number;
   /** Hide pick-point guide while > 0 (ms) — 電波狂乱. */
   jamGuideHiddenMs: number;
 }
@@ -82,6 +84,8 @@ export interface RivalEntity {
   knockback: KnockbackState | null;
   /** Immunity to random knockback while > 0 (ms). */
   knockbackImmuneMs: number;
+  /** 威圧等で飛ばされたあと、他キャラがマスをすり抜けられる残り時間（ms）。 */
+  softPassThroughMs: number;
   /** Hide pick-point guide while > 0 (ms) — 電波狂乱. */
   jamGuideHiddenMs: number;
 }

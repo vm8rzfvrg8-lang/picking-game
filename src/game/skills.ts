@@ -26,21 +26,21 @@ export interface SkillDefinition {
 export const SKILL_DEFINITIONS: Record<SkillType, SkillDefinition> = {
   [SkillType.SuperSpeed]: {
     type: SkillType.SuperSpeed,
-    label: '無双疾走',
-    shortLabel: '疾走',
+    label: '爆走',
+    shortLabel: '爆走',
     description: '次の棚まで自動疾走（3倍速・無敵）',
     durationMs: 0,
   },
   [SkillType.PushThrough]: {
     type: SkillType.PushThrough,
-    label: '覇道威圧',
+    label: '威圧',
     shortLabel: '威圧',
     description: '5秒間、前方半円で相手を吹き飛ばし',
     durationMs: 5000,
   },
   [SkillType.JamSignal]: {
     type: SkillType.JamSignal,
-    label: '電波狂乱',
+    label: '電波',
     shortLabel: '電波',
     description: '周囲の相手の棚ガイドを5秒間遮断',
     durationMs: 0,

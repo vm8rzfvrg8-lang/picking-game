@@ -322,7 +322,7 @@ export function StartScreen({
           {/* Footer: controls + actions */}
           <div className="start-screen-footer flex shrink-0 flex-col items-center gap-2">
             <p className="start-screen-controls max-w-[640px] text-center text-[9px] leading-snug text-[#5a6a8d] sm:text-[10px]">
-              PC: 矢印/WASD 移動 · 1/2/3=スキル（疾走/威圧/電波） / スマホ: Dパッド+スキルボタン
+              PC: 矢印/WASD 移動 · 1/2/3=スキル（爆走/威圧/電波） / スマホ: Dパッド+スキルボタン
               <br />
               ピック: 光る本棚の方向キーを長押し（約2.0秒）
             </p>

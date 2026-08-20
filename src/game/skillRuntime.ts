@@ -15,6 +15,7 @@ import {
   pickRandomLandingCell,
   RANDOM_KB_DURATION_MS,
   RANDOM_KB_IMMUNE_MS,
+  RANDOM_KB_SOFT_PASS_AFTER_LAND_MS,
   tickJamGuideHidden,
   tickKnockbackImmune,
 } from './randomKnockback';
@@ -78,6 +79,12 @@ function applyRandomKnockbackToTarget(
   target: KnockbackTarget,
   events: GameEvent[],
   forward?: { x: number; y: number },
+  opts?: {
+    /** 攻撃者座標。正面レーン上の着地を避ける（威圧の駆け抜け用）。 */
+    clearPathFrom?: { x: number; y: number };
+    /** 飛ばし〜着地後のすり抜け時間。未指定ならすり抜けなし。 */
+    softPassThroughMs?: number;
+  },
 ): GameState {
   const isOccupied = buildOccupancyCheck(state);
   const landing = pickRandomLandingCell(
@@ -86,12 +93,14 @@ function applyRandomKnockbackToTarget(
     centerY,
     (x, y) => isOccupied(x, y, target),
     forward,
+    opts?.clearPathFrom,
   );
   if (!landing) return state;
 
   const seed = Math.floor(Math.random() * 10000);
   const kb = buildRandomKnockbackState(centerX, centerY, landing.x, landing.y, seed);
   const facing = facingFromKnockback({ x: landing.x - centerX, y: landing.y - centerY });
+  const softPassThroughMs = opts?.softPassThroughMs ?? 0;
 
   if (target.kind === 'player') {
     if (!canReceiveRandomKnockback(state.player)) return state;
@@ -106,6 +115,7 @@ function applyRandomKnockbackToTarget(
       stun: 0,
       facing,
       knockbackImmuneMs: RANDOM_KB_DURATION_MS + RANDOM_KB_IMMUNE_MS,
+      softPassThroughMs,
     };
     events.push({
       type: 'knockback',
@@ -139,6 +149,7 @@ function applyRandomKnockbackToTarget(
     stun: 0,
     facing,
     knockbackImmuneMs: RANDOM_KB_DURATION_MS + RANDOM_KB_IMMUNE_MS,
+    softPassThroughMs,
   };
 
   const rivals = [...state.rivals];
@@ -330,6 +341,10 @@ export function stepMusouRun(state: GameState, dtMs: number, events: GameEvent[]
         { kind: 'rival', id: s.rivals[rivalIdx].id },
         events,
         dashForward,
+        {
+          // 爆走で弾いた相手は着地まで同マスすり抜け可（到着直後の1マス押し出しを防ぐ）
+          softPassThroughMs: RANDOM_KB_DURATION_MS + RANDOM_KB_SOFT_PASS_AFTER_LAND_MS,
+        },
       );
     }
 
@@ -367,6 +382,10 @@ export function stepHadouEffects(state: GameState, events: GameEvent[]): GameSta
   const py = state.player.y;
   const facing = state.player.facing;
   const forward = facingToVector(facing);
+  const hadouKbOpts = {
+    clearPathFrom: { x: px, y: py },
+    softPassThroughMs: RANDOM_KB_DURATION_MS + RANDOM_KB_SOFT_PASS_AFTER_LAND_MS,
+  };
   let s = state;
 
   for (let i = 0; i < s.rivals.length; i++) {
@@ -380,6 +399,7 @@ export function stepHadouEffects(state: GameState, events: GameEvent[]): GameSta
       { kind: 'rival', id: rival.id },
       events,
       forward,
+      hadouKbOpts,
     );
   }
 
@@ -416,10 +436,22 @@ export function stepRivalHadouEffects(
   const ry = rival.y;
   const facing = rival.facing;
   const forward = facingToVector(facing);
+  const hadouKbOpts = {
+    clearPathFrom: { x: rx, y: ry },
+    softPassThroughMs: RANDOM_KB_DURATION_MS + RANDOM_KB_SOFT_PASS_AFTER_LAND_MS,
+  };
   let s = state;
 
   if (isInHadouArc(rx, ry, facing, s.player.x, s.player.y) && canReceiveRandomKnockback(s.player)) {
-    s = applyRandomKnockbackToTarget(s, s.player.x, s.player.y, { kind: 'player' }, events, forward);
+    s = applyRandomKnockbackToTarget(
+      s,
+      s.player.x,
+      s.player.y,
+      { kind: 'player' },
+      events,
+      forward,
+      hadouKbOpts,
+    );
   }
 
   for (let i = 0; i < s.rivals.length; i++) {
@@ -434,6 +466,7 @@ export function stepRivalHadouEffects(
       { kind: 'rival', id: other.id },
       events,
       forward,
+      hadouKbOpts,
     );
   }
 

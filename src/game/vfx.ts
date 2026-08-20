@@ -1,4 +1,5 @@
 import { GRID_H, GRID_W, TILE } from './constants';
+import { START_LINE_X } from './levelgen';
 import { gridDecorOffset, gridWorldX, gridWorldY } from './camera';
 import { getComboCanvasColor } from './combo';
 import { PALETTE } from './palette';
@@ -140,6 +141,14 @@ export interface JamLightningFx {
   seed: number;
 }
 
+export interface HomeClerkSpeech {
+  label: string;
+  timer: number;
+  maxTimer: number;
+  x: number;
+  y: number;
+}
+
 export interface VfxState {
   particles: Particle[];
   pickFlashes: PickFlash[];
@@ -164,6 +173,8 @@ export interface VfxState {
   ambientAcc: number;
   /** 相打ちクラッシュ演出のヒットストップ残り時間（ms）。App.tsxのメインループがこの値を見てdtMsを凍結する。 */
   hitStopMs: number;
+  /** ホームのカウンター越しに納品書を渡す人のセリフ吹き出し。 */
+  homeClerkSpeech: HomeClerkSpeech | null;
 }
 
 export function createVfx(): VfxState {
@@ -186,6 +197,7 @@ export function createVfx(): VfxState {
     shakeMag: 0,
     ambientAcc: 0,
     hitStopMs: 0,
+    homeClerkSpeech: null,
   };
 }
 
@@ -213,6 +225,7 @@ export function resetVfx(vfx: VfxState) {
   vfx.shakeMag = 0;
   vfx.ambientAcc = 0;
   vfx.hitStopMs = 0;
+  vfx.homeClerkSpeech = null;
 }
 
 export function triggerTrailMark(
@@ -235,10 +248,10 @@ export function triggerTrailMark(
 function skillActivateLabelAndColor(skill: SkillType): { label: string; colors: string[] } {
   const label =
     skill === SkillType.PushThrough
-      ? '覇道!'
+      ? '威圧!'
       : skill === SkillType.JamSignal
         ? '電波!'
-        : '疾走!';
+        : '爆走!';
   const colors =
     skill === SkillType.PushThrough
       ? ['#ff5a5a', '#ff8a80']
@@ -501,23 +514,43 @@ export function triggerComboPop(
   }
 }
 
+const LAP_RECEIVE_LINES = [
+  '次のリストです',
+  '休憩はまだです',
+  '次、急ぎで',
+  'ノルマ未達です',
+  '続けてお願いします',
+] as const;
+
+const HOME_CLERK_SPEECH_MS = 2200;
+
 /**
- * モードA: 周回完了時のポップテキスト＋バースト（受付で新しい納品書を受け取った瞬間）。
+ * モードA: 周回完了時のポップテキスト＋バースト（ホームで新しい納品書を受け取った瞬間）。
  * `lap`は完了した周回数（GameState.lapCount、0始まり）。表示は「今から始まる周」を
  * 1始まりで見せるため+1する（例: 1周目完了直後 → 「2周目スタート！」）。
+ * 一言セリフはプレイヤー頭上ではなく、ホーム左側（将来のカウンター）から吹き出しで出す。
  */
 export function triggerLapComplete(vfx: VfxState, gx: number, gy: number, lap: number) {
   const cx = gx * TILE + TILE / 2;
   const cy = gy * TILE + TILE / 2;
+  const line = LAP_RECEIVE_LINES[Math.floor(Math.random() * LAP_RECEIVE_LINES.length)] ?? '次のリストです';
 
   vfx.popTexts.push({
     x: cx,
-    y: cy - 30,
-    timer: 1000,
+    y: cy - 42,
+    timer: 1100,
     label: `${lap + 1}周目スタート！`,
     color: PALETTE.cautionYellow,
     fontPx: 12,
   });
+
+  vfx.homeClerkSpeech = {
+    label: line,
+    timer: HOME_CLERK_SPEECH_MS,
+    maxTimer: HOME_CLERK_SPEECH_MS,
+    x: START_LINE_X * TILE - TILE * 0.55,
+    y: gy * TILE + 6,
+  };
 
   const burstColors = [PALETTE.cautionYellow, PALETTE.uiBlue, PALETTE.pixelWhite];
   for (let i = 0; i < 16; i++) {
@@ -940,6 +973,11 @@ export function updateVfx(
 
   if (vfx.shakeMs > 0) vfx.shakeMs = Math.max(0, vfx.shakeMs - dtMs);
   if (vfx.hitStopMs > 0) vfx.hitStopMs = Math.max(0, vfx.hitStopMs - dtMs);
+
+  if (vfx.homeClerkSpeech) {
+    vfx.homeClerkSpeech.timer -= dtMs;
+    if (vfx.homeClerkSpeech.timer <= 0) vfx.homeClerkSpeech = null;
+  }
 
   if (vfx.skillBurst) {
     vfx.skillBurst.timer -= dtMs;
