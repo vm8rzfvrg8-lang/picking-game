@@ -19,9 +19,9 @@ const SLIDERS: { key: Exclude<AudioCategory, 'master'>; label: string; hint: str
   { key: 'voice', label: '悲鳴・ボイス', hint: '小悲鳴 / 大悲鳴（衝突時）' },
   { key: 'combo', label: 'コンボ', hint: '連続ピック時（他SEより強めに鳴ります）' },
   { key: 'footstep', label: '足音', hint: '走行時のキュッキュッ / ドタドタ' },
-  { key: 'pick', label: 'ピッキング', hint: '紙をめくる音' },
+  { key: 'pick', label: 'ピッキング', hint: 'ハンディのピッ + 紙をめくる音' },
   { key: 'crash', label: '衝突', hint: '体当たりインパクト' },
-  { key: 'retro', label: 'レトロSE', hint: 'カウントダウン・スキル等' },
+  { key: 'retro', label: 'レトロSE', hint: 'カウントダウン・スキル・館内放送' },
 ];
 
 export function AudioSettingsModal({ open, onClose }: Props) {

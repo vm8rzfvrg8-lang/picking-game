@@ -1232,6 +1232,85 @@ kbd {
   }
 }
 
+/* --- Warehouse PA subtitle --- */
+
+.pa-announce {
+  position: absolute;
+  top: calc(var(--game-progress-h) + 0.28rem);
+  left: 0;
+  right: 0;
+  z-index: 126;
+  pointer-events: none;
+}
+
+.pa-announce-board {
+  overflow: hidden;
+  width: 100%;
+  padding: 0.36rem 0;
+  border-block: 2px solid var(--color-caution-yellow);
+  background: color-mix(in srgb, var(--color-pixel-black) 80%, transparent);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--color-caution-yellow) 26%, transparent);
+  animation: pa-announce-board-in 0.18s ease-out;
+}
+
+.pa-announce-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  margin: 0;
+  width: max-content;
+  white-space: nowrap;
+  will-change: transform;
+  animation-name: pa-announce-ticker;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+.pa-announce-tag {
+  flex-shrink: 0;
+  font-size: 0.62rem;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: 0.12em;
+  color: var(--color-pixel-black);
+  background: var(--color-caution-yellow);
+  padding: 0.16rem 0.38rem;
+}
+
+.pa-announce-text {
+  font-size: clamp(0.78rem, 2.1vw, 0.95rem);
+  font-weight: 800;
+  line-height: 1.4;
+  letter-spacing: 0.06em;
+  color: var(--color-caution-yellow);
+  text-shadow: 1px 1px 0 var(--color-pixel-black);
+}
+
+@keyframes pa-announce-board-in {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+/* Enter from the right, pause centered, then exit left (電光掲示板). */
+@keyframes pa-announce-ticker {
+  0% {
+    transform: translateX(100vw);
+  }
+  20% {
+    transform: translateX(calc(50vw - 50%));
+  }
+  64% {
+    transform: translateX(calc(50vw - 50%));
+  }
+  100% {
+    transform: translateX(-100%);
+  }
+}
+
 /* --- Race result overlay --- */
 
 .result-overlay {

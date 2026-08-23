@@ -5,6 +5,9 @@ import {
   synthCombo,
   synthCrashImpact,
   synthFootstep,
+  synthHandheldBeep,
+  synthPaChime,
+  synthPaperFlip,
   synthPaperPick,
   synthScreamBig,
   synthScreamSmall,
@@ -54,6 +57,8 @@ const VOLUME_STORAGE_KEY = 'picking-game-audio-volumes';
 const SFX_COOLDOWN_MS = {
   footstep: 80,
   pick: 120,
+  beep: 50,
+  paperFlip: 80,
   impact: 150,
   voiceSmall: 180,
   voiceBig: 280,
@@ -332,6 +337,26 @@ class AudioManager {
     if (!this.playRandomFromPool(SOUND_MANIFEST.pick.paper, 'pick', 1, 0.96 + v * 0.02)) {
       synthPaperPick(this.ctx, this.effectiveVolume('pick'), v);
     }
+  }
+
+  /** Handheld scanner beep (pick success). */
+  playHandheldBeep(): void {
+    if (this.muted) return;
+    if (!this.tryCooldown('beep')) return;
+    synthHandheldBeep(this.ctx, this.effectiveVolume('pick'));
+  }
+
+  /** Thin paper flip when receiving a new pick list at home. */
+  playPaperFlip(): void {
+    if (this.muted) return;
+    if (!this.tryCooldown('paperFlip')) return;
+    synthPaperFlip(this.ctx, this.effectiveVolume('pick', 0.58));
+  }
+
+  /** Muffled warehouse PA chime (subtitle is handled in UI). */
+  playPaChime(): void {
+    if (this.muted) return;
+    synthPaChime(this.ctx, this.effectiveVolume('retro', 1.2));
   }
 
   playCrashImpact(intensity: 'light' | 'heavy' = 'heavy'): void {

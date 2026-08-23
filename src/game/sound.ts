@@ -29,9 +29,14 @@ export const sfx = {
   collision(opts?: CollisionSfxOptions) {
     audioManager.playCollision(opts);
   },
-  /** Paper rustle on pick complete. */
+  /** Handheld scanner beep, then paper rustle. */
   pickup() {
-    audioManager.playPaperPick();
+    audioManager.playHandheldBeep();
+    window.setTimeout(() => audioManager.playPaperPick(), 50);
+  },
+  /** Muffled warehouse PA speaker chime (pair with on-screen subtitle). */
+  paAnnounce() {
+    audioManager.playPaChime();
   },
   /** Pick combo chain — rising pitch by combo tier. */
   combo(combo: number, tier: number) {
@@ -91,8 +96,9 @@ export const sfx = {
   bananaPeel(seed = 0) {
     audioManager.playBananaPeel(seed);
   },
-  /** モードA: 周回完了（受付で新しい納品書を受け取った）ときの短いファンファーレ。 */
+  /** モードA: 周回完了（ホームで新しい納品書を受け取った）。薄い紙めくり＋短いファンファーレ。館内放送は出さない。 */
   lapComplete() {
+    audioManager.playPaperFlip();
     audioManager.playRetroBlip(660, 0.1, 'square', 0.16, 880);
     window.setTimeout(() => audioManager.playRetroBlip(880, 0.12, 'square', 0.18), 90);
     window.setTimeout(() => audioManager.playRetroBlip(1047, 0.16, 'triangle', 0.16), 180);

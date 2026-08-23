@@ -27,6 +27,7 @@ import { GameplayTopBar } from './components/GameplayTopBar';
 import { RaceProgressHud } from './components/RaceProgressHud';
 import { ComboHud } from './components/ComboHud';
 import { CountdownOverlay } from './components/CountdownOverlay';
+import { PaAnnounceOverlay } from './components/PaAnnounceOverlay';
 import {
   COUNTDOWN_GO_HOLD_MS,
   COUNTDOWN_STEP_MS,
@@ -34,6 +35,13 @@ import {
   type CountdownLabel,
   isGoLabel,
 } from './game/countdown';
+import {
+  PA_DISPLAY_MS,
+  PA_GO_DELAY_MS,
+  PA_GO_TEXT,
+  PA_TIME_WARNING_MS,
+  PA_TIME_WARNING_TEXT,
+} from './game/paAnnounce';
 import { loadBreakRoomBackground } from './game/breakRoomBackground';
 import { loadBananaPeelImage } from './game/bananaPeelSprite';
 import { loadTopHeaderBackground } from './game/topHeaderBackground';
@@ -190,10 +198,32 @@ export default function App() {
   const [countdownAnimKey, setCountdownAnimKey] = useState(0);
   const countdownActiveRef = useRef(false);
   const countdownTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const [paAnnounce, setPaAnnounce] = useState<string | null>(null);
+  const [paAnnounceKey, setPaAnnounceKey] = useState(0);
+  const paHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const paTimeWarningFiredRef = useRef(false);
 
   const clearCountdownTimers = useCallback(() => {
     for (const t of countdownTimersRef.current) clearTimeout(t);
     countdownTimersRef.current = [];
+  }, []);
+
+  const clearPaAnnounce = useCallback(() => {
+    if (paHideTimerRef.current) {
+      clearTimeout(paHideTimerRef.current);
+      paHideTimerRef.current = null;
+    }
+    setPaAnnounce(null);
+  }, []);
+
+  const showPaAnnounce = useCallback((text: string) => {
+    setPaAnnounce(text);
+    setPaAnnounceKey((k) => k + 1);
+    if (paHideTimerRef.current) clearTimeout(paHideTimerRef.current);
+    paHideTimerRef.current = setTimeout(() => {
+      setPaAnnounce(null);
+      paHideTimerRef.current = null;
+    }, PA_DISPLAY_MS);
   }, []);
 
   const startRaceCountdown = useCallback(() => {
@@ -221,6 +251,11 @@ export default function App() {
           triggerRaceGoBurst(vfx, origin.x, origin.y);
           sfx.raceGo();
           startBgm();
+          const paTimer = setTimeout(() => {
+            sfx.paAnnounce();
+            showPaAnnounce(PA_GO_TEXT);
+          }, PA_GO_DELAY_MS);
+          countdownTimersRef.current.push(paTimer);
         } else {
           triggerCountdownPulse(vfx, false);
           sfx.countdownTick();
@@ -235,7 +270,7 @@ export default function App() {
       countdownActiveRef.current = false;
     }, hideDelay);
     countdownTimersRef.current.push(hideTimer);
-  }, [clearCountdownTimers]);
+  }, [clearCountdownTimers, showPaAnnounce]);
 
   // Current effective input (keyboard OR touch)
   const touchDirRef = useRef<Direction | null>(null);
@@ -307,6 +342,8 @@ export default function App() {
     clearCountdownTimers();
     countdownActiveRef.current = false;
     setCountdownLabel(null);
+    clearPaAnnounce();
+    paTimeWarningFiredRef.current = false;
     stopBgm();
     const g = newGame(undefined, difficulty, SkillType.SuperSpeed, cpuCount, pickCount, mode);
     setGame(g);
@@ -319,7 +356,7 @@ export default function App() {
     touchDirRef.current = null;
     resetVfx(vfxRef.current);
     goalFxDoneRef.current = false;
-  }, [difficulty, cpuCount, pickCount, mode, clearCountdownTimers]);
+  }, [difficulty, cpuCount, pickCount, mode, clearCountdownTimers, clearPaAnnounce]);
 
   const beginTutorial = useCallback(() => {
     unlockAudio();
@@ -350,9 +387,11 @@ export default function App() {
     moveCdRef.current = 0;
     vfxRef.current = createVfx();
     goalFxDoneRef.current = false;
+    clearPaAnnounce();
+    paTimeWarningFiredRef.current = false;
     setGame(g);
     startRaceCountdown();
-  }, [difficulty, cpuCount, pickCount, mode, startRaceCountdown]);
+  }, [difficulty, cpuCount, pickCount, mode, startRaceCountdown, clearPaAnnounce]);
 
   const toggleMute = useCallback(() => {
     setMutedState((m) => {
@@ -522,6 +561,16 @@ export default function App() {
           sfx.lapComplete();
           triggerLapComplete(vfx, res.state.player.x, res.state.player.y, ev.lap);
         }
+      }
+      if (
+        res.state.mode === 'lapAttack' &&
+        res.state.phase === 'playing' &&
+        !paTimeWarningFiredRef.current &&
+        res.state.raceTimeRemainingMs <= PA_TIME_WARNING_MS
+      ) {
+        paTimeWarningFiredRef.current = true;
+        sfx.paAnnounce();
+        showPaAnnounce(PA_TIME_WARNING_TEXT);
       }
       if (
         res.state.currentTarget >= res.state.pickCount &&
@@ -778,8 +827,11 @@ export default function App() {
     loadBreakRoomBackground();
     loadBananaPeelImage();
     loadTopHeaderBackground();
-    return () => clearCountdownTimers();
-  }, [clearCountdownTimers]);
+    return () => {
+      clearCountdownTimers();
+      clearPaAnnounce();
+    };
+  }, [clearCountdownTimers, clearPaAnnounce]);
 
   const handleTouchDir = useCallback((d: Direction | null) => {
     touchDirRef.current = d;
@@ -838,6 +890,9 @@ export default function App() {
 
         {game.phase === 'playing' && (
           <CountdownOverlay label={countdownLabel} animKey={countdownAnimKey} />
+        )}
+        {game.phase === 'playing' && (
+          <PaAnnounceOverlay text={paAnnounce} animKey={paAnnounceKey} />
         )}
         {(game.phase === 'playing' || game.phase === 'tutorial') && (
           <ComboHud game={game} />

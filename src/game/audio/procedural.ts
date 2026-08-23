@@ -107,6 +107,127 @@ export function synthPaperPick(ctx: AudioContext | null, vol: number, variant: n
   src.start(now);
 }
 
+/** Thin page-turn for receiving a delivery slip (quieter / shorter than pick rustle). */
+export function synthPaperFlip(ctx: AudioContext | null, vol: number) {
+  const c = ac(ctx);
+  if (!c) return;
+  const now = c.currentTime;
+  const dur = 0.09;
+  const bufLen = Math.floor(c.sampleRate * dur);
+  const buf = c.createBuffer(1, bufLen, c.sampleRate);
+  const ch = buf.getChannelData(0);
+  for (let i = 0; i < bufLen; i++) {
+    const t = i / bufLen;
+    const env = Math.sin(Math.PI * t) * (1 - t * 0.45);
+    ch[i] = (Math.random() * 2 - 1) * env;
+  }
+  const src = c.createBufferSource();
+  src.buffer = buf;
+  const hp = c.createBiquadFilter();
+  hp.type = 'highpass';
+  hp.frequency.value = 1400;
+  const bp = c.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.frequency.value = 2800;
+  bp.Q.value = 0.85;
+  const gain = connectGain(c, vol, dur);
+  src.connect(hp).connect(bp).connect(gain);
+  src.start(now);
+}
+
+/** Handheld / register barcode-scanner "ピッ" — high piezo beep. */
+export function synthHandheldBeep(ctx: AudioContext | null, vol: number) {
+  const c = ac(ctx);
+  if (!c) return;
+  const now = c.currentTime;
+  const dur = 0.07;
+  const freq = 3920;
+
+  const mix = c.createGain();
+  mix.connect(c.destination);
+
+  const sine = c.createOscillator();
+  sine.type = 'sine';
+  sine.frequency.setValueAtTime(freq, now);
+  const g1 = c.createGain();
+  g1.gain.setValueAtTime(0.0001, now);
+  g1.gain.linearRampToValueAtTime(Math.max(0.0001, vol * 0.82), now + 0.003);
+  g1.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+  sine.connect(g1).connect(mix);
+
+  const square = c.createOscillator();
+  square.type = 'square';
+  square.frequency.setValueAtTime(freq, now);
+  const bp = c.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.frequency.value = freq;
+  bp.Q.value = 7;
+  const g2 = c.createGain();
+  g2.gain.setValueAtTime(0.0001, now);
+  g2.gain.linearRampToValueAtTime(Math.max(0.0001, vol * 0.28), now + 0.002);
+  g2.gain.exponentialRampToValueAtTime(0.0001, now + dur * 0.72);
+  square.connect(bp).connect(g2).connect(mix);
+
+  sine.start(now);
+  sine.stop(now + dur + 0.02);
+  square.start(now);
+  square.stop(now + dur + 0.02);
+}
+
+/** Muffled warehouse PA speaker "ポーン". */
+export function synthPaChime(ctx: AudioContext | null, vol: number) {
+  const c = ac(ctx);
+  if (!c) return;
+  const now = c.currentTime;
+  const dur = 0.82;
+
+  const hp = c.createBiquadFilter();
+  hp.type = 'highpass';
+  hp.frequency.value = 80;
+  const lp = c.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = 760;
+  lp.Q.value = 0.75;
+  const master = c.createGain();
+  master.gain.setValueAtTime(Math.max(0.0001, vol), now);
+  master.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+  hp.connect(lp).connect(master).connect(c.destination);
+
+  const fund = c.createOscillator();
+  fund.type = 'sine';
+  fund.frequency.setValueAtTime(220, now);
+  fund.frequency.exponentialRampToValueAtTime(176, now + dur);
+  const g1 = c.createGain();
+  g1.gain.value = 0.88;
+  fund.connect(g1).connect(hp);
+
+  const body = c.createOscillator();
+  body.type = 'triangle';
+  body.frequency.setValueAtTime(110, now);
+  const g2 = c.createGain();
+  g2.gain.value = 0.42;
+  body.connect(g2).connect(hp);
+
+  const clickDur = 0.045;
+  const bufLen = Math.floor(c.sampleRate * clickDur);
+  const nBuf = c.createBuffer(1, bufLen, c.sampleRate);
+  const nCh = nBuf.getChannelData(0);
+  for (let i = 0; i < bufLen; i++) {
+    nCh[i] = (Math.random() * 2 - 1) * Math.exp((-i / bufLen) * 8);
+  }
+  const noise = c.createBufferSource();
+  noise.buffer = nBuf;
+  const nGain = c.createGain();
+  nGain.gain.value = 0.16;
+  noise.connect(nGain).connect(lp);
+
+  fund.start(now);
+  fund.stop(now + dur + 0.02);
+  body.start(now);
+  body.stop(now + dur + 0.02);
+  noise.start(now);
+}
+
 /** Vocal-ish crash reaction — big knockback (placeholder until real voice files). */
 export function synthScream(ctx: AudioContext | null, vol: number, variant: number) {
   const c = ac(ctx);
