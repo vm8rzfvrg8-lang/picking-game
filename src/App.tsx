@@ -15,8 +15,9 @@ import {
   drawOffscreenTargetIndicator,
   drawHomeReturnSpeechBubble,
   drawPopSpeechBubble,
+  isNavTargetOffscreen,
 } from './game/renderer';
-import { sfx, setMuted, unlockAudio, playSkillSfx, startBgm, fadeOutBgm, stopBgm, suspendAudioForBackground, resumeAudioFromBackground } from './game/sound';
+import { sfx, setMuted, isMuted, unlockAudio, playSkillSfx, startBgm, fadeOutBgm, stopBgm, suspendAudioForBackground, resumeAudioFromBackground } from './game/sound';
 import { AudioSettingsModal } from './components/AudioSettingsModal';
 import { useKeyboardInput } from './hooks/useKeyboardInput';
 import { useAnimationFrame } from './hooks/useAnimationFrame';
@@ -146,7 +147,7 @@ export default function App() {
   const gameRef = useRef(game);
   gameRef.current = game;
 
-  const [muted, setMutedState] = useState(false);
+  const [muted, setMutedState] = useState(() => isMuted());
   const mutedRef = useRef(false);
   mutedRef.current = muted;
   const [audioSettingsOpen, setAudioSettingsOpen] = useState(false);
@@ -675,6 +676,10 @@ export default function App() {
         ctx.translate(decor.x, decor.y);
         drawVfx(ctx, vfxRef.current, cull);
         if (gameRef.current.phase !== 'start') {
+          const hideHomeReturnSpeech =
+            gameRef.current.mode === 'lapAttack' &&
+            gameRef.current.lapReturning &&
+            isNavTargetOffscreen(gameRef.current, cam, viewW, viewH);
           drawSmoothEntities(
             ctx,
             gameRef.current,
@@ -683,6 +688,7 @@ export default function App() {
             blinkRef.current,
             vfxRef.current,
             gridDecorOffset(),
+            hideHomeReturnSpeech,
           );
           if (isPushThroughActive(gameRef.current.skills)) {
             drawHadouAura(
@@ -953,6 +959,7 @@ function drawSmoothEntities(
   blink: number,
   vfx: VfxState,
   decor: { x: number; y: number },
+  hideHomeReturnSpeech = false,
 ) {
   eraseFloorCell(ctx, state, state.player.x, state.player.y, blink);
   eraseFloorCell(ctx, state, Math.round(playerVisual.x), Math.round(playerVisual.y), blink);
@@ -1030,7 +1037,7 @@ function drawSmoothEntities(
 
   drawPlayerMarkerAt(ctx, playerVisual.x, py, blink);
 
-  if (state.mode === 'lapAttack' && state.lapReturning) {
+  if (state.mode === 'lapAttack' && state.lapReturning && !hideHomeReturnSpeech) {
     drawHomeReturnSpeechBubble(ctx, playerVisual.x, py, blink);
   }
 

@@ -428,6 +428,8 @@ function traceUnifiedSpeechBubble(
   ctx.closePath();
 }
 
+const HOME_RETURN_SPEECH = '納品書をとりにホームへ';
+
 /** タイムアタック: リスト完走後、ホームへ納品書を取りに戻るあいだ頭上に出す吹き出し。 */
 export function drawHomeReturnSpeechBubble(
   ctx: CanvasRenderingContext2D,
@@ -439,7 +441,7 @@ export function drawHomeReturnSpeechBubble(
     ctx,
     fx * TILE + TILE / 2,
     fy * TILE - 18,
-    '納品書をとりにホームへ',
+    HOME_RETURN_SPEECH,
     blink,
   );
 }
@@ -818,6 +820,41 @@ function drawTargetGlow(
   }
 }
 
+const OFFSCREEN_EDGE_PX = 30;
+
+function navTargetScreenXY(
+  state: GameState,
+  cam: CameraState,
+): { sx: number; sy: number } | null {
+  if (state.phase !== 'playing' && state.phase !== 'tutorial') return null;
+  if (state.player.jamGuideHiddenMs > 0) return null;
+  const navTarget = getCurrentNavTarget(state);
+  if (!navTarget) return null;
+  const wx = gridWorldX(navTarget.x) + TILE / 2;
+  const wy = gridWorldY(navTarget.y) + TILE / 2;
+  return {
+    sx: (wx - cam.cameraX) * cam.scale,
+    sy: (wy - cam.cameraY) * cam.scale,
+  };
+}
+
+/** 画面外ターゲットカーソルが出る状態か。帰還中の吹き出しをカーソル側へ移す判定に使う。 */
+export function isNavTargetOffscreen(
+  state: GameState,
+  cam: CameraState,
+  viewW: number,
+  viewH: number,
+): boolean {
+  const p = navTargetScreenXY(state, cam);
+  if (!p) return false;
+  return (
+    p.sx < OFFSCREEN_EDGE_PX ||
+    p.sx > viewW - OFFSCREEN_EDGE_PX ||
+    p.sy < OFFSCREEN_EDGE_PX ||
+    p.sy > viewH - OFFSCREEN_EDGE_PX
+  );
+}
+
 /**
  * 現在の目標（次のピッキングポイント、または全ピック完了後はゴール）が画面外にある場合に、
  * 画面の端に張り付いて方向を示す三角形インジケーターを描画する。
@@ -833,85 +870,131 @@ export function drawOffscreenTargetIndicator(
   viewH: number,
   blink: number,
 ) {
-  if (state.phase !== 'playing' && state.phase !== 'tutorial') return;
-  if (state.player.jamGuideHiddenMs > 0) return;
+  const screen = navTargetScreenXY(state, cam);
+  if (!screen) return;
+  const { sx, sy } = screen;
 
-  const navTarget = getCurrentNavTarget(state);
-  if (!navTarget) return;
-  const targetGX = navTarget.x;
-  const targetGY = navTarget.y;
-
-  const wx = gridWorldX(targetGX) + TILE / 2;
-  const wy = gridWorldY(targetGY) + TILE / 2;
-  const sx = (wx - cam.cameraX) * cam.scale;
-  const sy = (wy - cam.cameraY) * cam.scale;
-
-  const MARGIN = 30;
-  const onScreen = sx >= MARGIN && sx <= viewW - MARGIN && sy >= MARGIN && sy <= viewH - MARGIN;
+  const onScreen =
+    sx >= OFFSCREEN_EDGE_PX &&
+    sx <= viewW - OFFSCREEN_EDGE_PX &&
+    sy >= OFFSCREEN_EDGE_PX &&
+    sy <= viewH - OFFSCREEN_EDGE_PX;
   if (onScreen) return;
 
   // 画面中心からターゲットへの角度を求め、その直線が画面端（マージン込み矩形）と交わる点に描画する。
+  // 横向きスマホは幅が広いので、左右だけ内側へ寄せて端のカーソルを見失わないようにする。
   const cx = viewW / 2;
   const cy = viewH / 2;
   const angle = Math.atan2(sy - cy, sx - cx);
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
-  const halfW = Math.max(1, viewW / 2 - MARGIN);
-  const halfH = Math.max(1, viewH / 2 - MARGIN);
+  const marginY = 36;
+  const marginX = Math.max(92, Math.min(168, Math.round(viewW * 0.17)));
+  const halfW = Math.max(1, viewW / 2 - marginX);
+  const halfH = Math.max(1, viewH / 2 - marginY);
   const reachX = cos !== 0 ? halfW / Math.abs(cos) : Infinity;
   const reachY = sin !== 0 ? halfH / Math.abs(sin) : Infinity;
   const reach = Math.min(reachX, reachY);
   const ix = cx + cos * reach;
   const iy = cy + sin * reach;
 
-  const glowAlpha = 0.85 + 0.15 * Math.sin(blink * Math.PI * 4);
-  // 1.0〜1.15倍の間で滑らかに伸び縮みさせ、背景（本棚など）に埋もれないよう視線を引きつける。
-  const pulseScale = 1.075 + 0.075 * Math.sin(blink * Math.PI * 3);
-
-  const size = 11;
+  const glowAlpha = 0.88 + 0.12 * Math.sin(blink * Math.PI * 4);
+  // 1.0〜1.28倍。スマホでも「動いている印」として拾いやすい振幅。
+  const pulseScale = 1.14 + 0.14 * Math.sin(blink * Math.PI * 3);
 
   ctx.save();
   ctx.translate(Math.round(ix), Math.round(iy));
   ctx.rotate(angle);
   ctx.scale(pulseScale, pulseScale);
 
-  // ベース影: 三角の背後に一回り大きい半透明の黒円を敷き、背景色との干渉を防ぐ。
+  // ベース影: 三角を本棚から浮かせるための暗い円。
+  const circleR = 20;
   ctx.beginPath();
-  ctx.arc(0, 0, size * 1.4, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
+  ctx.arc(0, 0, circleR, 0, Math.PI * 2);
+  ctx.fillStyle = paletteAlpha(PALETTE.pixelBlack, 0.52);
   ctx.fill();
 
+  // 横幅の広い二等辺三角形。指す方向の長さより根元が広く、丸の中に余白を残す。
+  const tip = 6.5;
+  const back = 2.8;
+  const baseHalf = 10.5;
   ctx.beginPath();
-  ctx.moveTo(size, 0);
-  ctx.lineTo(-size * 0.65, -size * 0.72);
-  ctx.lineTo(-size * 0.65, size * 0.72);
+  ctx.moveTo(tip, 0);
+  ctx.lineTo(-back, -baseHalf);
+  ctx.lineTo(-back, baseHalf);
   ctx.closePath();
-  ctx.fillStyle = `rgba(255, 215, 0, ${glowAlpha})`;
+  ctx.fillStyle = paletteAlpha(PALETTE.glowGreen, glowAlpha);
   ctx.fill();
-  // 太めの黒フチ取りで本棚などの背景色に負けないようにする。
-  ctx.strokeStyle = '#000000';
-  ctx.lineWidth = 3.5;
-  ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#007a40';
+  ctx.lineWidth = 1.6;
+  ctx.lineJoin = 'miter';
+  ctx.miterLimit = 2.4;
   ctx.stroke();
   ctx.restore();
 
   if (state.lapReturning) {
-    const label = 'ホームへ';
-    const lx = Math.round(ix - cos * 22);
-    const ly = Math.round(iy - sin * 22);
-    ctx.save();
-    ctx.font = 'bold 8px "Press Start 2P", monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const tw = ctx.measureText(label).width;
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
-    ctx.fillRect(lx - tw / 2 - 4, ly - 7, tw + 8, 14);
-    ctx.fillStyle = PALETTE.cautionYellow;
-    ctx.fillText(label, lx + 1, ly + 1);
-    ctx.fillStyle = PALETTE.pixelWhite;
-    ctx.fillText(label, lx, ly);
-    ctx.restore();
+    drawHomeReturnBubbleNearCursor(ctx, ix, iy, viewW, viewH, cam.scale, blink);
   }
+}
+
+/** カーソル円と重ならないよう、吹き出しのとんがりを上か傍（画面内側）へ置く。 */
+function placeSpeechTailNearCursor(
+  ix: number,
+  iy: number,
+  viewW: number,
+  viewH: number,
+  halfBw: number,
+  bodyH: number,
+  cursorClear: number,
+): { x: number; y: number } {
+  const pad = 8;
+  const gap = 6;
+  const minX = pad + halfBw;
+  const maxX = Math.max(minX, viewW - pad - halfBw);
+  const minY = pad + bodyH;
+  const maxY = Math.max(minY, viewH - pad);
+
+  let x = Math.max(minX, Math.min(maxX, ix));
+  let y = iy - cursorClear - gap;
+
+  if (y < minY) {
+    const towardCenter = ix < viewW / 2 ? 1 : -1;
+    x = ix + towardCenter * (cursorClear + gap + halfBw);
+    y = iy + 8;
+  }
+
+  return {
+    x: Math.max(minX, Math.min(maxX, x)),
+    y: Math.max(minY, Math.min(maxY, y)),
+  };
+}
+
+function drawHomeReturnBubbleNearCursor(
+  ctx: CanvasRenderingContext2D,
+  ix: number,
+  iy: number,
+  viewW: number,
+  viewH: number,
+  scale: number,
+  blink: number,
+) {
+  ctx.save();
+  ctx.font = 'bold 8px "Press Start 2P", monospace';
+  const bw = Math.ceil(ctx.measureText(HOME_RETURN_SPEECH).width + 16);
+  ctx.restore();
+
+  const pulse = 1.12;
+  const bob = 1.8;
+  const halfBw = (bw / 2) * pulse * scale;
+  const bodyH = (18 + 8) * pulse * scale + bob * scale;
+  const cursorClear = 20 * 1.28 + 4;
+  const tail = placeSpeechTailNearCursor(ix, iy, viewW, viewH, halfBw, bodyH, cursorClear);
+
+  ctx.save();
+  ctx.translate(Math.round(tail.x), Math.round(tail.y));
+  ctx.scale(scale, scale);
+  drawPopSpeechBubble(ctx, 0, 0, HOME_RETURN_SPEECH, blink);
+  ctx.restore();
 }
 
 function drawGoals(

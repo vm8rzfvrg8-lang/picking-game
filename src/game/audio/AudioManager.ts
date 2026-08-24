@@ -52,6 +52,7 @@ export const COMBO_SFX_BOOST = 1.55;
 export const BANANA_SLIP_SFX_BOOST = 1.48;
 
 const VOLUME_STORAGE_KEY = 'picking-game-audio-volumes';
+const MUTE_STORAGE_KEY = 'picking-game-audio-muted';
 
 /** Per-category cooldown (ms) to prevent audio spam. */
 const SFX_COOLDOWN_MS = {
@@ -114,12 +115,30 @@ function persistVolumes(volumes: AudioVolumes): void {
   }
 }
 
+function loadStoredMuted(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return localStorage.getItem(MUTE_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function persistMuted(muted: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(MUTE_STORAGE_KEY, muted ? '1' : '0');
+  } catch {
+    /* ignore quota errors */
+  }
+}
+
 class AudioManager {
   private ctx: AudioContext | null = null;
   private buffers = new Map<string, AudioBuffer>();
   private failedUrls = new Set<string>();
   private preloadPromise: Promise<void> | null = null;
-  private muted = false;
+  private muted = loadStoredMuted();
   private volumes: AudioVolumes = loadStoredVolumes();
   private footstepVariant = 0;
   private screamSmallVariant = 0;
@@ -164,6 +183,7 @@ class AudioManager {
   setMuted(m: boolean): void {
     this.muted = m;
     bgmController.setMuted(m);
+    persistMuted(m);
   }
 
   isMuted(): boolean {
