@@ -5,7 +5,12 @@ import {
   decorWorldHeight,
   decorWorldWidth,
   drawBreakRoomBackground,
+  drawHomeFloorCell,
+  drawHomeSpace,
 } from './breakRoomBackground';
+import {
+  HOME_BORDER_X,
+} from './home';
 import {
   drawTopHeaderBackground,
   topHeaderWorldHeight,
@@ -490,6 +495,7 @@ export function eraseFloorCell(
 ) {
   const t = state.grid[gy]?.[gx];
   if (t !== 'F' && t !== 'G') return;
+  if (drawHomeFloorCell(ctx, gx, gy)) return;
   const ox = gx * TILE;
   const oy = gy * TILE;
   if (t === 'F') {
@@ -540,6 +546,7 @@ function renderInternal(ctx: CanvasRenderingContext2D, state: GameState, opts: R
   ctx.imageSmoothingEnabled = false;
 
   drawFloor(ctx, grid, state, cull);
+  drawHomeSpace(ctx, 0, 0, cull);
 
   drawTraps(ctx, state.traps, opts.blink, cull ? tileRange(cull) : undefined);
 
@@ -556,6 +563,7 @@ function renderInternal(ctx: CanvasRenderingContext2D, state: GameState, opts: R
 
   for (let y = range.minGY; y <= range.maxGY; y++) {
     for (let x = range.minGX; x <= range.maxGX; x++) {
+      if (x <= HOME_BORDER_X) continue; // home art owns walls here
       if (grid[y][x] === 'W') {
         drawWall(ctx, x, y, x * TILE, y * TILE);
       }
@@ -621,6 +629,7 @@ function drawFloor(
 
   for (let y = range.minGY; y <= range.maxGY; y++) {
     for (let x = range.minGX; x <= range.maxGX; x++) {
+      if (x <= HOME_BORDER_X) continue; // home art owns floors here
       const t = grid[y][x];
       if (t !== 'F' && t !== 'G') continue;
       const ox = x * TILE;

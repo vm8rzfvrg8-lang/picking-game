@@ -118,8 +118,11 @@ export function clampPickCount(count: number): number {
 }
 export const PICK_DURATION_MS = 2000; // 2-second pick countdown
 
-/** Decorative break-room columns drawn left of the warehouse (10 tiles = bg illustration). */
-export const LEFT_DECOR_COLS = 10;
+/**
+ * Extra world columns left of grid-local drawing.
+ * Home is now part of the playable grid, so this stays 0.
+ */
+export const LEFT_DECOR_COLS = 0;
 /** Decorative header row above the warehouse (0 = progress bar is HTML overlay). */
 export const TOP_DECOR_ROWS = 0;
 export const RIVAL_STEP_MS = 580; // rival moves one cell every this many ms

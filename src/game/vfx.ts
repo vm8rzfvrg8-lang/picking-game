@@ -1,5 +1,5 @@
 import { GRID_H, GRID_W, TILE } from './constants';
-import { START_LINE_X } from './levelgen';
+import { homeClerkSpeechWorldPos } from './home';
 import { gridDecorOffset, gridWorldX, gridWorldY } from './camera';
 import { getComboCanvasColor } from './combo';
 import { PALETTE } from './palette';
@@ -518,8 +518,8 @@ const LAP_RECEIVE_LINES = [
   '次のリストです',
   '休憩はまだです',
   '次、急ぎで',
-  'ノルマ未達です',
   '続けてお願いします',
+  '印刷したてです',
 ] as const;
 
 const HOME_CLERK_SPEECH_MS = 2200;
@@ -544,12 +544,13 @@ export function triggerLapComplete(vfx: VfxState, gx: number, gy: number, lap: n
     fontPx: 12,
   });
 
+  const clerkPos = homeClerkSpeechWorldPos(gy);
   vfx.homeClerkSpeech = {
     label: line,
     timer: HOME_CLERK_SPEECH_MS,
     maxTimer: HOME_CLERK_SPEECH_MS,
-    x: START_LINE_X * TILE - TILE * 0.55,
-    y: gy * TILE + 6,
+    x: clerkPos.x,
+    y: clerkPos.y,
   };
 
   const burstColors = [PALETTE.cautionYellow, PALETTE.uiBlue, PALETTE.pixelWhite];

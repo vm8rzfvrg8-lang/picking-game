@@ -1,5 +1,5 @@
-/** World map width in tiles (horizontal warehouse repeat). 棚番号は最大200番程度になるサイズ。 */
-export const GRID_W = 42;
+/** World map width in tiles (home 11 + warehouse). 棚番号は最大200番程度になるサイズ。 */
+export const GRID_W = 52;
 /** World map height in tiles. */
 export const GRID_H = 14;
 /** Visible viewport width in tiles (~zoom: this many tiles fit on screen). */

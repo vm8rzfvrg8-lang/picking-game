@@ -964,6 +964,12 @@ function drawSmoothEntities(
   eraseFloorCell(ctx, state, state.player.x, state.player.y, blink);
   eraseFloorCell(ctx, state, Math.round(playerVisual.x), Math.round(playerVisual.y), blink);
 
+  for (const rival of state.rivals) {
+    const rivalVisual = rivalVisuals[rival.id] ?? { x: rival.x, y: rival.y };
+    eraseFloorCell(ctx, state, rival.x, rival.y, blink);
+    eraseFloorCell(ctx, state, Math.round(rivalVisual.x), Math.round(rivalVisual.y), blink);
+  }
+
   const pHarvest = getHarvestCharacterFx(vfx, 'player');
   const py = playerVisual.y + pHarvest.yOffsetPx / TILE;
 
@@ -974,10 +980,15 @@ function drawSmoothEntities(
     drawMusouAfterimages(ctx, vfx.musouTrail, { decorX: decor.x, decorY: decor.y });
   }
 
-  for (const rival of state.rivals) {
+  // 奥（小さい y）から手前へ描画。ホームで重なったときタイルに埋もれないようにする。
+  const rivalsSorted = [...state.rivals].sort((a, b) => {
+    const ay = (rivalVisuals[a.id] ?? a).y;
+    const by = (rivalVisuals[b.id] ?? b).y;
+    return ay - by;
+  });
+
+  for (const rival of rivalsSorted) {
     const rivalVisual = rivalVisuals[rival.id] ?? { x: rival.x, y: rival.y };
-    eraseFloorCell(ctx, state, rival.x, rival.y, blink);
-    eraseFloorCell(ctx, state, Math.round(rivalVisual.x), Math.round(rivalVisual.y), blink);
 
     const rMoving =
       Math.abs(rivalVisual.x - rival.x) > 0.04 || Math.abs(rivalVisual.y - rival.y) > 0.04;

@@ -1,16 +1,27 @@
 import type { PickTarget, Tile } from './constants';
 import { GRID_H, GRID_W } from './grid';
+import {
+  HOME_AMENITY_X0,
+  HOME_AMENITY_X1,
+  HOME_BLOCK_X0,
+  HOME_BLOCK_X1,
+  HOME_BORDER_X,
+  HOME_COLS,
+  HOME_RECEIVE_CELLS,
+  isHomeBorderOpenCell,
+  isHomeReceiveCell,
+} from './home';
 
 /** Main aisle rows (2-wide, left-side traffic). */
 export const MAIN_AISLE_Y_TOP = 6;
 export const MAIN_AISLE_Y_BOTTOM = 7;
 
-/** Left edge of the start hall (inclusive). Grid x=1 = world tile 11 after 10 decor cols. */
-export const START_ZONE_X_MIN = 1;
+/** Left edge of the start hall (inclusive). Home occupies x=0..10 left of START. */
+export const START_ZONE_X_MIN = HOME_COLS;
 /** Start-line spawn column (same as hall left edge — characters line up here). */
 export const START_LINE_X = START_ZONE_X_MIN;
 /** Right edge of the start hall (inclusive) — 3-column free-movement zone. */
-export const START_ZONE_X_MAX = 3;
+export const START_ZONE_X_MAX = HOME_COLS + 2;
 
 /** Course progress endpoints for the racing HUD. */
 export const COURSE_START_X = START_ZONE_X_MIN;
@@ -28,7 +39,7 @@ export function isInStartHall(x: number): boolean {
 }
 
 /** First sub-aisle after the leftmost shelf pair (design: START hall | shelf | shelf | aisle). */
-export const FIRST_SUB_AISLE_X = 6;
+export const FIRST_SUB_AISLE_X = HOME_COLS + 5;
 
 /** Sub-aisle columns repeat every 3 tiles (x=4,7,10,...). */
 export function isSubAisleX(x: number): boolean {
@@ -61,7 +72,7 @@ export function shelfCellsFromLocationMap(
 
 const UPPER_SHELF_YS = [2, 3, 4, 5] as const;
 const LOWER_SHELF_YS = [8, 9, 10, 11] as const;
-export const LEFTMOST_SHELF_X = 4;
+export const LEFTMOST_SHELF_X = HOME_COLS + 3;
 /** Outermost walkable horizontal passage rows (y=0 / y=max are walls). */
 export const TOP_PERIMETER_PASSAGE_Y = 1;
 export const BOTTOM_PERIMETER_PASSAGE_Y = GRID_H - 2;
@@ -149,11 +160,11 @@ export const GOAL_CELLS = [
   { x: GRID_W - 1, y: MAIN_AISLE_Y_BOTTOM },
 ] as const;
 
-/** Start-hall BFS seed cells (mirrors GOAL_CELLS on the left) — used by Mode A CPU lap loop. */
-export const START_HALL_CELLS = [
-  { x: START_LINE_X, y: MAIN_AISLE_Y_TOP },
-  { x: START_LINE_X, y: MAIN_AISLE_Y_BOTTOM },
-] as const;
+/**
+ * Mode A CPU / nav return targets: counter-front receiving cells.
+ * (Legacy name kept — callers path toward home receive, not the START column alone.)
+ */
+export const START_HALL_CELLS = HOME_RECEIVE_CELLS;
 
 export function makeRng(seed: number) {
   return () => {
@@ -170,7 +181,7 @@ function isMainAisleRow(y: number): boolean {
   return y === MAIN_AISLE_Y_TOP || y === MAIN_AISLE_Y_BOTTOM;
 }
 
-// Library layout: START hall (x=1..3) then repeating [shelf | shelf | sub-aisle].
+// Library layout: home (x=0..10) | START hall | repeating [shelf | shelf | sub-aisle].
 export function generateLibrary(_rng: Rng): { grid: Tile[][]; shelfCells: { x: number; y: number }[] } {
   const grid: Tile[][] = [];
   const shelfYStart = 2;
@@ -180,11 +191,34 @@ export function generateLibrary(_rng: Rng): { grid: Tile[][]; shelfCells: { x: n
   for (let y = 0; y < GRID_H; y++) {
     const row: Tile[] = [];
     for (let x = 0; x < GRID_W; x++) {
-      const border = x === 0 || y === 0 || x === GRID_W - 1 || y === GRID_H - 1;
-      if (border) {
+      const outerBorder = y === 0 || y === GRID_H - 1 || x === GRID_W - 1;
+      if (outerBorder) {
         row.push('W');
         continue;
       }
+
+      // Home amenity strip — blocked (art overlay).
+      if (x >= HOME_AMENITY_X0 && x <= HOME_AMENITY_X1) {
+        row.push('W');
+        continue;
+      }
+
+      // Home block: counter/work blocked, receiving floor walkable, margins blocked.
+      if (x >= HOME_BLOCK_X0 && x <= HOME_BLOCK_X1) {
+        if (isHomeReceiveCell(x, y)) {
+          row.push('F');
+        } else {
+          row.push('W');
+        }
+        continue;
+      }
+
+      // Border to START: open only on receiving rows.
+      if (x === HOME_BORDER_X) {
+        row.push(isHomeBorderOpenCell(x, y) ? 'F' : 'W');
+        continue;
+      }
+
       if (isStartCorridorX(x)) {
         row.push('F');
         continue;

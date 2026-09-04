@@ -17,6 +17,7 @@ import {
   isWalkable,
   MAIN_AISLE_Y_BOTTOM,
   MAIN_AISLE_Y_TOP,
+  START_ZONE_X_MIN,
   type Rng,
 } from './levelgen';
 
@@ -58,7 +59,7 @@ function isBananaCandidateCell(grid: GameState['grid'], x: number, y: number): b
   if (grid[y]?.[x] !== 'F') return false;
   if (!isWalkable(grid, x, y)) return false;
   if (isStartCorridorX(x)) return false;
-  if (x < 8 || x >= GRID_W - 4) return false;
+  if (x < START_ZONE_X_MIN + 7 || x >= GRID_W - 4) return false;
   if (GOAL_CELLS.some((g) => g.x === x && g.y === y)) return false;
   return y === MAIN_AISLE_Y_TOP || y === MAIN_AISLE_Y_BOTTOM || isSubAisleX(x);
 }

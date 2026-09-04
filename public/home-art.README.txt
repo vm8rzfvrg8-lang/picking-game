@@ -1,0 +1,29 @@
+# Home space art (trimmed from AI exports)
+
+## Files
+- `home-counter-4x4.png` … 144×144 (4×4 tiles @ 36px)
+- `home-counter-4x4@2x.png` … 288×288 (same art, sharper source)
+- `amenity-strip-6x14.png` … 216×504 (6×14, walls included)
+- `amenity-strip-6x14-no-wall.png` … 216×504 (outer wall cropped)
+- `home-art-originals/` … uncropped sources
+
+## Placement (11 columns left of START, rows 0–13 top→bottom)
+
+```
+cols 0–5  : amenity strip (6×14)  → amenity-strip-*.png
+cols 6–9  : home block
+            row 0     : gray margin / wall (code)
+            rows 1–4  : counter art 4×4     → home-counter-4x4.png
+                        (rows 1–3 work space + row 4 counter)
+            rows 5–9  : receiving floor (code)
+            rows 10–13: gray margin / wall (code)
+col 10    : border to START
+            rows 0–4  : wall (code)
+            rows 5–9  : OPEN to START (code; no art)
+            rows 10–13: wall (code)
+```
+
+## Notes
+- Prefer `amenity-strip-6x14.png` if code skips drawing walls on that strip.
+- Prefer `amenity-strip-6x14-no-wall.png` if code draws walls around amenity.
+- Counter art is denser than ideal 4×4; readable at game scale but small details may soften.

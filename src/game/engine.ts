@@ -71,14 +71,16 @@ import {
   generateLibrary,
   GOAL_CELLS,
   isGoalCell,
-  isInStartHall,
   isShelf,
   isWalkable,
   makeRng,
   shelfCellsFromLocationMap,
   START_HALL_CELLS,
-  START_LINE_X,
 } from './levelgen';
+import {
+  getHomeReceiveNavTarget,
+  isAtHomeCounterFront,
+} from './home';
 import {
   createKnockbackState,
   facingFromKnockback,
@@ -320,8 +322,16 @@ export function returnToStart(s: GameState): GameState {
   };
 }
 
-/** Direction from player toward the active shelf target, when adjacent. */
+/** Direction from player toward the active shelf target, or ↑ at the home counter while returning. */
 export function directionTowardTarget(state: GameState): Direction | null {
+  if (
+    state.mode === 'lapAttack' &&
+    state.lapReturning &&
+    isAtHomeCounterFront(state.player.x, state.player.y)
+  ) {
+    return 'up';
+  }
+
   const target = state.targets[state.currentTarget];
   if (!target || target.done) return null;
   const dx = target.x - state.player.x;
@@ -346,8 +356,7 @@ export function getCurrentNavTarget(state: GameState): { x: number; y: number } 
 
   if (state.mode === 'lapAttack') {
     if (!state.lapReturning) return null;
-    const y = Math.max(1, Math.min(GRID_H - 2, state.player.y));
-    return { x: START_LINE_X, y };
+    return getHomeReceiveNavTarget(state.player.y);
   }
 
   if (state.currentTarget >= state.pickCount && state.goals.length > 0) {
@@ -2336,6 +2345,29 @@ export function step(state: GameState, input: Input, dtMs: number): StepResult {
       s.pickProgress = 0;
       events.push({ type: 'pickStart', who: 'player' });
     }
+  } else if (
+    s.mode === 'lapAttack' &&
+    s.lapReturning &&
+    isAtHomeCounterFront(s.player.x, s.player.y)
+  ) {
+    if (s.isPicking) {
+      if (!input.pick || s.player.stun > 0 || !isAtHomeCounterFront(s.player.x, s.player.y)) {
+        s.isPicking = false;
+        s.pickProgress = 0;
+        events.push({ type: 'pickCancel', who: 'player' });
+      } else {
+        s.pickProgress += dtMs / PICK_DURATION_MS;
+        events.push({ type: 'pickProgress', who: 'player', progress: s.pickProgress });
+        if (s.pickProgress >= 1) {
+          s = applyHomeReceiveComplete(s, events);
+        }
+      }
+    } else if (input.pick && s.player.stun === 0) {
+      s.isPicking = true;
+      s.pickProgress = 0;
+      s.player = { ...s.player, facing: 'up' };
+      events.push({ type: 'pickStart', who: 'player' });
+    }
   } else if (s.isPicking) {
     s.isPicking = false;
     s.pickProgress = 0;
@@ -2458,35 +2490,36 @@ export function step(state: GameState, input: Input, dtMs: number): StepResult {
 
 /**
  * モードA（周回制）のコアループ。
- * 1) リストを完走したら「受付へ帰還中」フラグを立てる（この間、ナビゲーションは getCurrentNavTarget 経由で受付方向を指す）。
- * 2) 帰還中に受付（スタートハル）へ入ったら、完走分をスコアに加算・周回数を+1し、新しい納品書（リスト）を生成して次周回へ進む。
+ * 1) リストを完走したら「受付へ帰還中」フラグを立てる（ナビはホームのカウンター前を指す）。
+ * 2) 実際の周回更新はカウンター前での↑長押し完了時（applyHomeReceiveComplete）。
  */
-function stepLapAttackLoop(s: GameState, events: GameEvent[]): GameState {
+function stepLapAttackLoop(s: GameState, _events: GameEvent[]): GameState {
   if (s.phase !== 'playing') return s;
 
   if (!s.lapReturning && s.currentTarget >= s.pickCount) {
     s = { ...s, lapReturning: true };
   }
 
-  if (s.lapReturning && isInStartHall(s.player.x)) {
-    const lapCount = s.lapCount + 1;
-    // seedと周回数から新しいRNGを都度導出することで、GameStateに関数（ステートフルなRNG）を持たせずに
-    // 決定論的な（再現可能な）ランダム性を保つ。
-    const lapRng = makeRng(s.seed + lapCount * 1000003);
-    const shelfCells = shelfCellsFromLocationMap(s.shelfLocations);
-    const targets = assignTargets(shelfCells, s.shelfLocations, lapRng, s.pickCount);
-    s = {
-      ...s,
-      totalPicksAllLaps: s.totalPicksAllLaps + s.targets.length,
-      lapCount,
-      targets,
-      currentTarget: 0,
-      lapReturning: false,
-    };
-    events.push({ type: 'lapComplete', lap: lapCount });
-  }
-
   return s;
+}
+
+function applyHomeReceiveComplete(s: GameState, events: GameEvent[]): GameState {
+  const lapCount = s.lapCount + 1;
+  const lapRng = makeRng(s.seed + lapCount * 1000003);
+  const shelfCells = shelfCellsFromLocationMap(s.shelfLocations);
+  const targets = assignTargets(shelfCells, s.shelfLocations, lapRng, s.pickCount);
+  const next: GameState = {
+    ...s,
+    totalPicksAllLaps: s.totalPicksAllLaps + s.targets.length,
+    lapCount,
+    targets,
+    currentTarget: 0,
+    lapReturning: false,
+    isPicking: false,
+    pickProgress: 0,
+  };
+  events.push({ type: 'lapComplete', lap: lapCount });
+  return next;
 }
 
 function stepOneRival(
@@ -2554,6 +2587,12 @@ function stepOneRival(
   }
 
   const rt = r.targets[r.currentTarget];
+  const homeReceiving =
+    s.mode === 'lapAttack' &&
+    r.currentTarget >= s.pickCount &&
+    isAtHomeCounterFront(r.x, r.y) &&
+    r.jamGuideHiddenMs <= 0;
+
   if (rt && !rt.done && r.jamGuideHiddenMs <= 0) {
     const adjacent =
       Math.abs(r.x - rt.x) + Math.abs(r.y - rt.y) === 1 && isShelf(s.grid, rt.x, rt.y);
@@ -2591,6 +2630,25 @@ function stepOneRival(
       r.isPicking = true;
       r.pickProgress = 0;
       events.push({ type: 'pickStart', who: 'rival' });
+    }
+  } else if (homeReceiving) {
+    // カウンター前の納品書受け取り（棚ターゲット無しでもキャンセルしない）
+    if (!r.isPicking) {
+      r.isPicking = true;
+      r.pickProgress = 0;
+      r.facing = 'up';
+      events.push({ type: 'pickStart', who: 'rival' });
+    } else {
+      r.pickProgress += dtMs / cpu.pickMs;
+      events.push({ type: 'pickProgress', who: 'rival', progress: r.pickProgress });
+      if (r.pickProgress >= 1) {
+        const shelfCells = shelfCellsFromLocationMap(s.shelfLocations);
+        r.targets = assignTargets(shelfCells, s.shelfLocations, Math.random, s.pickCount);
+        r.currentTarget = 0;
+        r.lapCount += 1;
+        r.isPicking = false;
+        r.pickProgress = 0;
+      }
     }
   } else if (r.isPicking && r.jamGuideHiddenMs <= 0) {
     r.isPicking = false;
@@ -2633,15 +2691,8 @@ function stepOneRival(
 
   if (r.currentTarget >= s.pickCount) {
     if (s.mode === 'lapAttack') {
-      if (isInStartHall(r.x)) {
-        // モードA: CPUもプレイヤーと同様に周回する（受付で新しい納品リストを受け取る）。
-        const shelfCells = shelfCellsFromLocationMap(s.shelfLocations);
-        r.targets = assignTargets(shelfCells, s.shelfLocations, Math.random, s.pickCount);
-        r.currentTarget = 0;
-        r.lapCount += 1;
-        return { rival: r, collision, attemptDir, rivalRivalCollision: null };
-      }
-      // まだ帰還中 — 下の移動処理で pickStartHallDistMap を使って受付へ向かう。
+      // カウンター前の受け取りは上の homeReceiving ブロックで処理済み。
+      // ここは帰還移動のみ。
     } else if (isGoalCell(s.grid, r.x, r.y)) {
       r.reachedGoal = true;
       return { rival: r, collision, attemptDir, rivalRivalCollision: null };
