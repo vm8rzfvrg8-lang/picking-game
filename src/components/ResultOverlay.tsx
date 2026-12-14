@@ -15,6 +15,25 @@ interface Props {
 
 const CELEBRATION_SPARKS = 24;
 
+function raceFlavor(won: boolean, rank: number, nearMiss: number, maxCombo: number): string {
+  if (won && rank === 1) {
+    if (maxCombo >= 5) return 'コンボが決まった一日でした。倉庫の神。';
+    return '本日の最速ワーカー認定です。お疲れさまです。';
+  }
+  if (won) return 'ゴール到達。着順は伸びしろ、ということで。';
+  if (nearMiss >= 8) return 'ヒヤリハット多めの激闘でした。明日は足元注意。';
+  if (rank <= 3) return '惜しい着順。もう一周、気合でどうでしょう。';
+  return '本日の作業はここまで。再挑戦は自由です。';
+}
+
+function lapFlavor(laps: number, picks: number, nearMiss: number): string {
+  if (laps >= 3) return '周回マシン認定。納品書のインクが乾く暇がありません。';
+  if (laps >= 2) return '2周以上は立派です。足腰、大丈夫ですか。';
+  if (picks >= 15) return 'ピック数は上出来。次はもう一周伸ばしましょう。';
+  if (nearMiss >= 6) return '転びつつも頑張った記録です。濡れ床に注意を。';
+  return 'タイムアップ。短いシフトでしたが、またどうぞ。';
+}
+
 export function ResultOverlay({ game, onRestart }: Props) {
   if (game.phase === 'timeUp') {
     return <LapAttackResult game={game} onRestart={onRestart} />;
@@ -40,6 +59,8 @@ function RaceResult({ game, onRestart }: Props) {
       ? 'var(--color-ui-blue)'
       : 'var(--color-glow-red)';
 
+  const flavor = raceFlavor(won, rank, game.playerNearMissCount, maxCombo);
+
   return (
     <div className="result-overlay" role="dialog" aria-modal="true" aria-labelledby="result-title">
       {isFirst && won && (
@@ -56,6 +77,7 @@ function RaceResult({ game, onRestart }: Props) {
           <p id="result-title" className="result-title" style={{ color: rankColor }}>
             {won ? 'GOAL!' : 'RACE OVER'}
           </p>
+          <p className="result-flavor">{flavor}</p>
         </header>
 
         <dl className="result-stats">
@@ -94,10 +116,13 @@ function RaceResult({ game, onRestart }: Props) {
           </div>
         </dl>
 
-        <button type="button" className="result-replay-btn" onClick={onRestart}>
-          <RotateCcw className="result-replay-icon" aria-hidden />
-          もう一度遊ぶ
-        </button>
+        <div className="result-actions">
+          <button type="button" className="result-replay-btn" onClick={onRestart}>
+            <RotateCcw className="result-replay-icon" aria-hidden />
+            もう一度遊ぶ
+          </button>
+          <p className="result-replay-hint">Enter / Space / R でも再戦</p>
+        </div>
       </div>
     </div>
   );
@@ -110,6 +135,7 @@ function LapAttackResult({ game, onRestart }: Props) {
   const picksDisplay = useCountUp(score.picks, active, 680, 320);
   const lapsDisplay = useCountUp(score.laps, active, 680, 500);
   const totalDisplay = useCountUp(score.total, active, 900, 820);
+  const flavor = lapFlavor(score.laps, score.picks, game.playerNearMissCount);
 
   return (
     <div className="result-overlay" role="dialog" aria-modal="true" aria-labelledby="result-title">
@@ -119,6 +145,7 @@ function LapAttackResult({ game, onRestart }: Props) {
           <p id="result-title" className="result-title" style={{ color: 'var(--color-caution-yellow)' }}>
             TIME UP!
           </p>
+          <p className="result-flavor">{flavor}</p>
         </header>
 
         <dl className="result-stats">
@@ -158,10 +185,13 @@ function LapAttackResult({ game, onRestart }: Props) {
           </div>
         </dl>
 
-        <button type="button" className="result-replay-btn" onClick={onRestart}>
-          <RotateCcw className="result-replay-icon" aria-hidden />
-          もう一度遊ぶ
-        </button>
+        <div className="result-actions">
+          <button type="button" className="result-replay-btn" onClick={onRestart}>
+            <RotateCcw className="result-replay-icon" aria-hidden />
+            もう一度遊ぶ
+          </button>
+          <p className="result-replay-hint">Enter / Space / R でも再戦</p>
+        </div>
       </div>
     </div>
   );

@@ -530,6 +530,74 @@ const HOME_CLERK_SPEECH_MS = 2200;
  * 1始まりで見せるため+1する（例: 1周目完了直後 → 「2周目スタート！」）。
  * 一言セリフはプレイヤー頭上ではなく、ホーム左側（将来のカウンター）から吹き出しで出す。
  */
+/** フィーバー開始時の頭上ポップ＋オレンジ系バースト。 */
+export function triggerFeverStart(vfx: VfxState, gx: number, gy: number) {
+  const cx = gx * TILE + TILE / 2;
+  const cy = gy * TILE + TILE / 2;
+
+  vfx.popTexts.push({
+    x: cx,
+    y: cy - 36,
+    timer: 900,
+    label: 'FEVER!',
+    color: PALETTE.safetyOrange,
+    fontPx: 14,
+  });
+
+  const burstColors = [PALETTE.safetyOrange, PALETTE.cautionYellow, PALETTE.pixelWhite];
+  for (let i = 0; i < 18; i++) {
+    const ang = (i / 18) * Math.PI * 2;
+    const spd = 50 + Math.random() * 90;
+    vfx.particles.push({
+      x: cx,
+      y: cy,
+      vx: Math.cos(ang) * spd,
+      vy: Math.sin(ang) * spd - 30,
+      life: 450 + Math.random() * 300,
+      maxLife: 750,
+      color: burstColors[i % burstColors.length],
+      size: 2 + Math.random() * 2,
+      gravity: 70,
+    });
+  }
+}
+
+/**
+ * 画面座標のフィーバー枠（カメラ変換後に呼ぶ）。
+ * remainingRatio: 残り時間比率 0〜1。
+ */
+export function drawFeverScreenOverlay(
+  ctx: CanvasRenderingContext2D,
+  viewW: number,
+  viewH: number,
+  blink: number,
+  remainingRatio: number,
+) {
+  if (remainingRatio <= 0) return;
+  const pulse = 0.55 + Math.sin(blink * Math.PI * 3) * 0.2;
+  const alpha = Math.min(0.55, 0.22 + remainingRatio * 0.28) * pulse;
+  const inset = Math.max(6, Math.min(viewW, viewH) * 0.018);
+
+  ctx.save();
+  ctx.strokeStyle = `rgba(255, 140, 0, ${alpha})`;
+  ctx.lineWidth = 3 + remainingRatio * 2;
+  ctx.strokeRect(inset, inset, viewW - inset * 2, viewH - inset * 2);
+
+  const grad = ctx.createRadialGradient(
+    viewW / 2,
+    viewH / 2,
+    Math.min(viewW, viewH) * 0.35,
+    viewW / 2,
+    viewH / 2,
+    Math.max(viewW, viewH) * 0.72,
+  );
+  grad.addColorStop(0, 'rgba(255,140,0,0)');
+  grad.addColorStop(1, `rgba(255,120,0,${0.08 + remainingRatio * 0.1})`);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, viewW, viewH);
+  ctx.restore();
+}
+
 export function triggerLapComplete(vfx: VfxState, gx: number, gy: number, lap: number) {
   const cx = gx * TILE + TILE / 2;
   const cy = gy * TILE + TILE / 2;

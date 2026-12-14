@@ -26,7 +26,7 @@ export type GameEvent =
       /** 両者SKILL_ACTIVE同士の相打ちクラッシュ（大演出トリガー）。 */
       crash?: boolean;
     }
-  | { type: 'skillUsed'; skill: SkillType }
+  | { type: 'skillUsed'; skill: SkillType; who?: 'player' | 'rival'; rivalId?: number }
   /** 両者SKILL_ACTIVE同士の相打ちクラッシュ発生位置。カメラシェイク/ヒットストップ/スパークのトリガー用。 */
   | { type: 'skillClash'; x: number; y: number }
   | { type: 'yield'; who: 'player' | 'rival' }
@@ -56,13 +56,15 @@ export type GameEvent =
     }
   | {
       type: 'trapTriggered';
-      kind: 'bananaPeel';
+      kind: 'bananaPeel' | 'wetFloor';
       x: number;
       y: number;
       who: 'player' | 'rival';
       rivalId?: number;
       seed: number;
     }
+  | { type: 'feverStart' }
+  | { type: 'feverEnd' }
   | { type: 'musouStep'; x: number; y: number }
   | { type: 'musouComplete'; x: number; y: number }
   | { type: 'jamSignal'; x: number; y: number; radius: number }

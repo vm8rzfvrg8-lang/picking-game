@@ -457,10 +457,20 @@ export function drawPickGaugeAt(
   fy: number,
   progress: number,
   who: 'player' | 'rival',
+  opts?: { fever?: boolean },
 ) {
-  const color = who === 'rival' ? COLORS.rivalGauge : COLORS.gauge;
-  const colorLight = who === 'rival' ? COLORS.rivalGaugeLight : COLORS.gaugeLight;
-  drawPickGauge(ctx, fx, fy, progress, color, colorLight);
+  const fever = opts?.fever === true;
+  const color = fever
+    ? PALETTE.safetyOrange
+    : who === 'rival'
+      ? COLORS.rivalGauge
+      : COLORS.gauge;
+  const colorLight = fever
+    ? PALETTE.cautionYellow
+    : who === 'rival'
+      ? COLORS.rivalGaugeLight
+      : COLORS.gaugeLight;
+  drawPickGauge(ctx, fx, fy, progress, color, colorLight, fever);
 }
 
 export function drawCollisionFxAt(
@@ -1394,13 +1404,14 @@ function drawPickGauge(
   progress: number,
   color: string,
   colorLight: string,
+  fever = false,
 ) {
   const w = TILE + 8;
   const h = 7;
   const ox = gx * TILE - 4;
   const oy = gy * TILE - 13;
   const nearDone = progress > 0.85;
-  const pulse = nearDone ? 0.5 + 0.5 * Math.sin(Date.now() * 0.012) : 0;
+  const pulse = nearDone || fever ? 0.5 + 0.5 * Math.sin(Date.now() * (fever ? 0.02 : 0.012)) : 0;
 
   // Background
   ctx.fillStyle = 'rgba(0,0,0,0.5)';
@@ -1408,21 +1419,27 @@ function drawPickGauge(
   ctx.fillStyle = COLORS.gaugeBg;
   ctx.fillRect(ox + 1, oy + 1, w - 2, h - 2);
 
-  if (nearDone) {
-    ctx.strokeStyle = `rgba(255,255,255,${0.25 + pulse * 0.35})`;
+  if (nearDone || fever) {
+    ctx.strokeStyle = fever
+      ? `rgba(255,140,0,${0.35 + pulse * 0.4})`
+      : `rgba(255,255,255,${0.25 + pulse * 0.35})`;
     ctx.lineWidth = 1;
     roundRectStroke(ctx, ox - 1, oy - 1, w + 2, h + 2, 3);
   }
 
-  // Fill — flat color
+  // Fill — flat color (fever uses warm orange + light tip)
   const fillW = Math.round((w - 2) * Math.min(1, progress));
   if (fillW > 0) {
     ctx.fillStyle = color;
     ctx.fillRect(ox + 1, oy + 1, fillW, h - 2);
+    if (fever && fillW > 3) {
+      ctx.fillStyle = colorLight;
+      ctx.fillRect(ox + 1, oy + 1, Math.min(3, fillW), h - 2);
+    }
   }
 
   // Border
-  ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+  ctx.strokeStyle = fever ? 'rgba(255,180,60,0.65)' : 'rgba(255,255,255,0.4)';
   ctx.lineWidth = 1;
   roundRectStroke(ctx, ox, oy, w, h, 2);
 }

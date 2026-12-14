@@ -38,9 +38,8 @@ export function getPlayerCombatState(state: GameState): PlayerState {
 
 /**
  * CPUの現在の戦闘ステート。
- * 現状CPUは自発的にスキルを使用しない（AIがuseSkillを呼ばない）ため
- * SkillActive になることは実質無いが、将来CPUがスキルを使う拡張に
- * 備えて汎用的に判定できるようにしておく。
+ * 簡易スキルAIにより威圧（PushThrough）発動中は SkillActive になる。
+ * 簡易爆走は加速のみで衝突属性は通常扱いのため、ここでは威圧のみを SkillActive とする。
  */
 export function getRivalCombatState(rival: RivalEntity, skills: SkillState): PlayerState {
   return combatStateFrom(rival.isPicking, isPushThroughActive(skills));

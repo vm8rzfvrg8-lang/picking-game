@@ -16,8 +16,8 @@ export interface DebugForceRivalSkillResult {
 }
 
 /**
- * プレイヤーに最も近いCPU（ライバル）の覇道威圧（PushThrough）スキルを強制発動する。
- * CPUは通常自発的にスキルを使わないため、テスト目的でSKILL_ACTIVE状態を作り出す。
+ * プレイヤーに最も近いCPU（ライバル）の威圧（PushThrough）スキルを強制発動する。
+ * 相打ちクラッシュ等のテスト目的で SKILL_ACTIVE 状態を即座に作り出す（DEV専用）。
  */
 export function debugForceNearestRivalSkill(state: GameState): DebugForceRivalSkillResult | null {
   if (state.rivals.length === 0) return null;

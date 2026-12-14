@@ -42,7 +42,7 @@ export const SKILL_DEFINITIONS: Record<SkillType, SkillDefinition> = {
     type: SkillType.JamSignal,
     label: '電波',
     shortLabel: '電波',
-    description: '周囲の相手の棚ガイドを5秒間遮断',
+    description: '周囲のガイド遮断（進行中ピックは維持）',
     durationMs: 0,
   },
 };
@@ -175,6 +175,23 @@ export function getPlayerMoveCooldown(baseCooldownMs: number, skills: ActiveSkil
   if (isMusouRunning(state)) return baseCooldownMs / SKILL_MUSOU_SPEED_MULT;
   if (isPushThroughActive(skills)) return baseCooldownMs / SKILL_HADOU_SPEED_MULT;
   return baseCooldownMs;
+}
+
+/** CPU用: 威圧／簡易爆走中は移動間隔を短縮する。 */
+export function getRivalMoveCooldown(baseCooldownMs: number, skills: ActiveSkillHolder): number {
+  if (isSuperSpeedActive(skills)) return baseCooldownMs / SKILL_MUSOU_SPEED_MULT;
+  if (isPushThroughActive(skills)) return baseCooldownMs / SKILL_HADOU_SPEED_MULT;
+  return baseCooldownMs;
+}
+
+/** CPUの簡易爆走（経路自動追従なし・一時的な加速のみ）の持続時間。 */
+export const RIVAL_SUPER_SPEED_MS = 2800;
+
+/** ゲージ満タン時、移動1歩ごとにスキル発動を試みる確率。 */
+export const RIVAL_SKILL_USE_CHANCE = 0.22;
+
+export function isRivalSkillReady(skills: SkillState): boolean {
+  return skills.gaugeMs >= SKILL_GAUGE_FILL_MS && skills.activeRemainingMs <= 0;
 }
 
 /** @deprecated Use getPlayerMoveCooldown */
@@ -409,8 +426,7 @@ function applyJamSignalSkill(state: GameState): SkillUseResult {
       ...rival,
       jamGuideHiddenMs: SKILL_JAM_GUIDE_HIDDEN_MS,
       jamStun: true,
-      isPicking: false,
-      pickProgress: 0,
+      // 進行中のピックはキャンセルしない（ガイド遮断・移動混乱のみ）
       pickWaitTimer: 0,
       unstickMovesLeft: 0,
     };
@@ -488,4 +504,152 @@ export function completeMusouRun(state: GameState): GameState {
     },
     version: state.version + 1,
   };
+}
+
+export interface RivalSkillUseResult {
+  state: GameState;
+  used: boolean;
+  skillId?: SkillType;
+}
+
+/**
+ * CPUのスキル選択。近距離は威圧、中距離は電波、それ以外は簡易爆走。
+ * プレイヤーのピック中は電波を優先しない（作業中の理不尽な妨害を抑える）。
+ */
+export function chooseRivalSkill(
+  state: GameState,
+  rivalIndex: number,
+): SkillType {
+  const rival = state.rivals[rivalIndex];
+  const dx = state.player.x - rival.x;
+  const dy = state.player.y - rival.y;
+  const dist = Math.hypot(dx, dy);
+
+  if (dist <= 3) return SkillType.PushThrough;
+  // ピック中は電波より加速で距離を詰める／逃げる側に寄せる
+  if (state.isPicking && dist <= SKILL_JAM_RADIUS) {
+    return Math.random() < 0.35 ? SkillType.JamSignal : SkillType.SuperSpeed;
+  }
+  if (dist <= 5 || (dist <= SKILL_JAM_RADIUS && Math.random() < 0.4)) {
+    return SkillType.JamSignal;
+  }
+  return SkillType.SuperSpeed;
+}
+
+function resetRivalGauge(skills: SkillState, activeId: SkillType | null, activeRemainingMs: number): SkillState {
+  return { gaugeMs: 0, activeId, activeRemainingMs };
+}
+
+function applyRivalSuperSpeedSkill(state: GameState, rivalIndex: number): RivalSkillUseResult {
+  const rivalSkills = [...state.rivalSkills];
+  rivalSkills[rivalIndex] = resetRivalGauge(
+    rivalSkills[rivalIndex] ?? createInitialSkills(),
+    SkillType.SuperSpeed,
+    RIVAL_SUPER_SPEED_MS,
+  );
+  return {
+    state: { ...state, rivalSkills, version: state.version + 1 },
+    used: true,
+    skillId: SkillType.SuperSpeed,
+  };
+}
+
+function applyRivalPushThroughSkill(state: GameState, rivalIndex: number): RivalSkillUseResult {
+  const def = SKILL_DEFINITIONS[SkillType.PushThrough];
+  const rivalSkills = [...state.rivalSkills];
+  rivalSkills[rivalIndex] = resetRivalGauge(
+    rivalSkills[rivalIndex] ?? createInitialSkills(),
+    SkillType.PushThrough,
+    def.durationMs,
+  );
+  return {
+    state: { ...state, rivalSkills, version: state.version + 1 },
+    used: true,
+    skillId: SkillType.PushThrough,
+  };
+}
+
+function applyRivalJamSignalSkill(state: GameState, rivalIndex: number): RivalSkillUseResult {
+  const rival = state.rivals[rivalIndex];
+  const cx = rival.x;
+  const cy = rival.y;
+
+  let player = state.player;
+  if (isInJamRadius(cx, cy, player.x, player.y)) {
+    player = {
+      ...player,
+      jamGuideHiddenMs: SKILL_JAM_GUIDE_HIDDEN_MS,
+    };
+    // 進行中のピックは維持（ガイド消失のみ）
+  }
+
+  const rivals = state.rivals.map((other, i) => {
+    if (i === rivalIndex) return other;
+    if (!isInJamRadius(cx, cy, other.x, other.y)) return other;
+    return {
+      ...other,
+      jamGuideHiddenMs: SKILL_JAM_GUIDE_HIDDEN_MS,
+      jamStun: true,
+      pickWaitTimer: 0,
+      unstickMovesLeft: 0,
+    };
+  });
+
+  const rivalSkills = [...state.rivalSkills];
+  rivalSkills[rivalIndex] = resetRivalGauge(
+    rivalSkills[rivalIndex] ?? createInitialSkills(),
+    null,
+    0,
+  );
+
+  return {
+    state: {
+      ...state,
+      player,
+      rivals,
+      rivalSkills,
+      version: state.version + 1,
+    },
+    used: true,
+    skillId: SkillType.JamSignal,
+  };
+}
+
+function applyRivalSkill(
+  state: GameState,
+  rivalIndex: number,
+  skillId: SkillType,
+): RivalSkillUseResult {
+  switch (skillId) {
+    case SkillType.SuperSpeed:
+      return applyRivalSuperSpeedSkill(state, rivalIndex);
+    case SkillType.PushThrough:
+      return applyRivalPushThroughSkill(state, rivalIndex);
+    case SkillType.JamSignal:
+      return applyRivalJamSignalSkill(state, rivalIndex);
+    default:
+      return { state, used: false };
+  }
+}
+
+/**
+ * CPUがゲージ満タン時に確率でスキルを1つ発動する。
+ * チュートリアル・スタン・ノックバック・ピック中は発動しない。
+ */
+export function tryUseRivalSkill(
+  state: GameState,
+  rivalIndex: number,
+  opts?: { force?: boolean; skillId?: SkillType },
+): RivalSkillUseResult {
+  if (state.phase !== 'playing') return { state, used: false };
+  const rival = state.rivals[rivalIndex];
+  if (!rival) return { state, used: false };
+  if (rival.stun > 0 || rival.knockback || rival.isPicking) return { state, used: false };
+
+  const skills = state.rivalSkills[rivalIndex] ?? createInitialSkills();
+  if (!opts?.force && !isRivalSkillReady(skills)) return { state, used: false };
+  if (!opts?.force && Math.random() >= RIVAL_SKILL_USE_CHANCE) return { state, used: false };
+
+  const skillId = opts?.skillId ?? chooseRivalSkill(state, rivalIndex);
+  return applyRivalSkill(state, rivalIndex, skillId);
 }

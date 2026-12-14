@@ -2,6 +2,7 @@
 
 export const PA_GO_TEXT = '本日も安全第一でお願いします';
 export const PA_TIME_WARNING_TEXT = 'まもなく終了時間です';
+export const PA_FEVER_TEXT = '只今よりピッキング加速タイムです';
 
 /** Fire remaining-time PA the first time the clock reaches this. */
 export const PA_TIME_WARNING_MS = 10_000;

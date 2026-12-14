@@ -6,6 +6,10 @@ import {
   clampPickCount,
   DEFAULT_PICK_COUNT,
   PICK_DURATION_MS,
+  FEVER_DURATION_MS,
+  FEVER_LAP_REMAINING_MS,
+  FEVER_RACE_ELAPSED_MS,
+  FEVER_PICK_DURATION_MULT,
   YIELD_COLLISION_WINDOW_MS,
   PickTarget,
   RivalEntity,
@@ -42,7 +46,7 @@ import {
 } from './combo';
 import { registerFinish } from './result';
 import type { GameEvent, StepResult } from './events';
-import { completeMusouRun, createInitialSkills, createInitialPlayerSkills, facingToVector, isPushThroughActive, isSuperSpeedActive, isMusouRunning, tickSkills, useSkill, SkillType, SKILL_JAM_RADIUS, SKILL_JAM_CONFUSED_STOP_CHANCE } from './skills';
+import { completeMusouRun, createInitialSkills, createInitialPlayerSkills, facingToVector, getRivalMoveCooldown, isPushThroughActive, isSuperSpeedActive, isMusouRunning, tickSkills, tryUseRivalSkill, useSkill, SkillType, SKILL_JAM_RADIUS, SKILL_JAM_CONFUSED_STOP_CHANCE } from './skills';
 import type { PlayerSkillsState } from './skills';
 import {
   buildOccupancyCheck,
@@ -96,11 +100,15 @@ import {
   BANANA_PEAK_SCALE,
   BANANA_SLIP_DURATION_MS,
   BANANA_SLIP_FORCE,
-  beginBananaPeelFade,
-  findActiveBananaPeelIndex,
-  placeBananaPeels,
+  beginTrapFade,
+  findActiveTrapIndex,
+  placeAllTraps,
   slipDirectionFromFacing,
   tickTrapAnimations,
+  WET_LIFT_PX,
+  WET_PEAK_SCALE,
+  WET_SLIP_DURATION_MS,
+  WET_SLIP_FORCE,
 } from './traps';
 
 export type {
@@ -226,7 +234,7 @@ export function newGame(
     createRivalEntity(id, spawn, shelfCells, shelfLocations, rng, picks),
   );
 
-  const traps = placeBananaPeels(grid, rng, undefined, [playerSpawn, ...cpuSpawns]);
+  const traps = placeAllTraps(grid, rng, undefined, [playerSpawn, ...cpuSpawns]);
 
   return {
     grid,
@@ -288,7 +296,15 @@ export function newGame(
     lapCount: 0,
     lapReturning: false,
     totalPicksAllLaps: 0,
+    feverRemainingMs: 0,
+    feverTriggered: false,
   };
+}
+
+/** フィーバー中はピックが速くなる（プレイヤー・CPU共通）。 */
+export function getEffectivePickDurationMs(state: GameState, baseMs: number): number {
+  if (state.feverRemainingMs > 0) return baseMs * FEVER_PICK_DURATION_MULT;
+  return baseMs;
 }
 
 export function startPlaying(s: GameState): GameState {
@@ -301,6 +317,8 @@ export function startPlaying(s: GameState): GameState {
     lapCount: 0,
     lapReturning: false,
     totalPicksAllLaps: 0,
+    feverRemainingMs: 0,
+    feverTriggered: false,
     version: s.version + 1,
   };
 }
@@ -2203,6 +2221,7 @@ export function step(state: GameState, input: Input, dtMs: number): StepResult {
   s = tickSkillEntityTimers(s, dtMs);
   s.elapsed += dtMs;
   s = { ...s, traps: tickTrapAnimations(s.traps, dtMs) };
+  s = tickFever(s, dtMs, events);
 
   const comboTick = tickComboExpiry(s.pickCombo, s.lastPickSuccessElapsed, s.elapsed);
   if (comboTick.expired) {
@@ -2213,7 +2232,7 @@ export function step(state: GameState, input: Input, dtMs: number): StepResult {
     const used = useSkill(s, input.useSkill);
     s = used.state;
     if (used.used && used.skillId) {
-      events.push({ type: 'skillUsed', skill: used.skillId });
+      events.push({ type: 'skillUsed', skill: used.skillId, who: 'player' });
       if (used.skillId === SkillType.JamSignal) {
         events.push({
           type: 'jamSignal',
@@ -2233,7 +2252,7 @@ export function step(state: GameState, input: Input, dtMs: number): StepResult {
     s = stepHadouEffects(s, events);
   }
 
-  // CPUが覇道威圧中の場合も同様のアウラ処理を適用する（通常CPUは自発発動しないが、デバッグ強制発動用）。
+  // CPUが威圧中の場合もプレイヤーと同様のオーラ処理を適用する。
   for (let ri = 0; ri < s.rivals.length; ri++) {
     if (isPushThroughActive(s.rivalSkills[ri])) {
       s = stepRivalHadouEffects(s, ri, events);
@@ -2317,7 +2336,7 @@ export function step(state: GameState, input: Input, dtMs: number): StepResult {
         s.pickProgress = 0;
         events.push({ type: 'pickCancel', who: 'player' });
       } else {
-        s.pickProgress += dtMs / PICK_DURATION_MS;
+        s.pickProgress += dtMs / getEffectivePickDurationMs(s, PICK_DURATION_MS);
         events.push({ type: 'pickProgress', who: 'player', progress: s.pickProgress });
         if (s.pickProgress >= 1) {
           s.isPicking = false;
@@ -2356,7 +2375,7 @@ export function step(state: GameState, input: Input, dtMs: number): StepResult {
         s.pickProgress = 0;
         events.push({ type: 'pickCancel', who: 'player' });
       } else {
-        s.pickProgress += dtMs / PICK_DURATION_MS;
+        s.pickProgress += dtMs / getEffectivePickDurationMs(s, PICK_DURATION_MS);
         events.push({ type: 'pickProgress', who: 'player', progress: s.pickProgress });
         if (s.pickProgress >= 1) {
           s = applyHomeReceiveComplete(s, events);
@@ -2380,6 +2399,42 @@ export function step(state: GameState, input: Input, dtMs: number): StepResult {
   for (let i = 0; i < rivals.length; i++) {
     rivalStepIterations++;
     if (rivalStepIterations > MAX_LOOP_ITERATIONS_PER_FRAME) break;
+
+    // 簡易スキルAI: 移動1歩タイミングでゲージ満タンなら確率発動（playingのみ）
+    if (s.phase === 'playing') {
+      const r0 = rivals[i];
+      const cpuCfg = getDifficultyConfig(s.difficulty);
+      const rs = s.rivalSkills[i] ?? createInitialSkills();
+      const stepMs = getRivalMoveCooldown(cpuCfg.stepMs, rs);
+      const aboutToStep =
+        !r0.isPicking &&
+        r0.stun <= 0 &&
+        !r0.knockback &&
+        r0.moveTimer + dtMs >= stepMs;
+      if (aboutToStep) {
+        const skillAttempt = tryUseRivalSkill({ ...s, rivals: [...rivals] }, i);
+        if (skillAttempt.used && skillAttempt.skillId) {
+          s = skillAttempt.state;
+          for (let j = 0; j < rivals.length; j++) rivals[j] = s.rivals[j];
+          const caster = s.rivals[i];
+          events.push({
+            type: 'skillUsed',
+            skill: skillAttempt.skillId,
+            who: 'rival',
+            rivalId: caster.id,
+          });
+          if (skillAttempt.skillId === SkillType.JamSignal) {
+            events.push({
+              type: 'jamSignal',
+              x: caster.x,
+              y: caster.y,
+              radius: SKILL_JAM_RADIUS,
+            });
+          }
+        }
+      }
+    }
+
     const stepState = { ...s, rivals: [...rivals] };
     const rivalResult =
       s.phase === 'tutorial' && !s.tutorialRivalActive && !s.tutorialRivalForcePick
@@ -2482,6 +2537,16 @@ export function step(state: GameState, input: Input, dtMs: number): StepResult {
     if (s.raceTimeRemainingMs <= 0) {
       events.push({ type: 'timeUp' });
       s.phase = 'timeUp';
+      // タイムアップ瞬間の作業状態をクリア（結果画面へ綺麗に渡す）
+      if (s.isPicking) {
+        s = { ...s, isPicking: false, pickProgress: 0 };
+      }
+      s = {
+        ...s,
+        rivals: s.rivals.map((r) =>
+          r.isPicking ? { ...r, isPicking: false, pickProgress: 0 } : r,
+        ),
+      };
     }
   }
 
@@ -2568,7 +2633,10 @@ function stepOneRival(
       return { rival: r, collision, attemptDir, rivalRivalCollision: null };
     }
     if (r.isPicking) {
-      r.pickProgress = Math.min(0.95, r.pickProgress + dtMs / cpu.pickMs);
+      r.pickProgress = Math.min(
+        0.95,
+        r.pickProgress + dtMs / getEffectivePickDurationMs(s, cpu.pickMs),
+      );
       events.push({ type: 'pickProgress', who: 'rival', progress: r.pickProgress });
     }
     return { rival: r, collision, attemptDir, rivalRivalCollision: null };
@@ -2580,24 +2648,19 @@ function stepOneRival(
     return { rival: r, collision, attemptDir, rivalRivalCollision: null };
   }
 
-  if (r.jamGuideHiddenMs > 0 && r.isPicking) {
-    r.isPicking = false;
-    r.pickProgress = 0;
-    events.push({ type: 'pickCancel', who: 'rival' });
-  }
-
+  const jammed = r.jamGuideHiddenMs > 0;
   const rt = r.targets[r.currentTarget];
   const homeReceiving =
     s.mode === 'lapAttack' &&
     r.currentTarget >= s.pickCount &&
-    isAtHomeCounterFront(r.x, r.y) &&
-    r.jamGuideHiddenMs <= 0;
+    isAtHomeCounterFront(r.x, r.y);
 
-  if (rt && !rt.done && r.jamGuideHiddenMs <= 0) {
+  if (rt && !rt.done) {
     const adjacent =
       Math.abs(r.x - rt.x) + Math.abs(r.y - rt.y) === 1 && isShelf(s.grid, rt.x, rt.y);
 
     if (r.isPicking) {
+      // 電波中でも進行中のピックは完了まで続ける
       const stillAdjacent =
         Math.abs(r.x - rt.x) + Math.abs(r.y - rt.y) === 1 && isShelf(s.grid, rt.x, rt.y);
       if (!stillAdjacent) {
@@ -2605,7 +2668,7 @@ function stepOneRival(
         r.pickProgress = 0;
         events.push({ type: 'pickCancel', who: 'rival' });
       } else {
-        r.pickProgress += dtMs / cpu.pickMs;
+        r.pickProgress += dtMs / getEffectivePickDurationMs(s, cpu.pickMs);
         events.push({ type: 'pickProgress', who: 'rival', progress: r.pickProgress });
         if (r.pickProgress >= 1) {
           r.isPicking = false;
@@ -2618,7 +2681,8 @@ function stepOneRival(
           r.pickWaitTimer = 0;
         }
       }
-    } else if (adjacent) {
+    } else if (adjacent && !jammed) {
+      // 電波中は新規ピック開始だけ抑止（ガイド混乱）
       if (cpu.pickDelayMs > 0) {
         if (r.pickWaitTimer <= 0) r.pickWaitTimer = cpu.pickDelayMs;
         r.pickWaitTimer -= dtMs;
@@ -2633,13 +2697,8 @@ function stepOneRival(
     }
   } else if (homeReceiving) {
     // カウンター前の納品書受け取り（棚ターゲット無しでもキャンセルしない）
-    if (!r.isPicking) {
-      r.isPicking = true;
-      r.pickProgress = 0;
-      r.facing = 'up';
-      events.push({ type: 'pickStart', who: 'rival' });
-    } else {
-      r.pickProgress += dtMs / cpu.pickMs;
+    if (r.isPicking) {
+      r.pickProgress += dtMs / getEffectivePickDurationMs(s, cpu.pickMs);
       events.push({ type: 'pickProgress', who: 'rival', progress: r.pickProgress });
       if (r.pickProgress >= 1) {
         const shelfCells = shelfCellsFromLocationMap(s.shelfLocations);
@@ -2649,8 +2708,13 @@ function stepOneRival(
         r.isPicking = false;
         r.pickProgress = 0;
       }
+    } else if (!jammed) {
+      r.isPicking = true;
+      r.pickProgress = 0;
+      r.facing = 'up';
+      events.push({ type: 'pickStart', who: 'rival' });
     }
-  } else if (r.isPicking && r.jamGuideHiddenMs <= 0) {
+  } else if (r.isPicking) {
     r.isPicking = false;
     r.pickProgress = 0;
     events.push({ type: 'pickCancel', who: 'rival' });
@@ -2658,11 +2722,14 @@ function stepOneRival(
 
   if (r.isPicking) return { rival: r, collision, attemptDir, rivalRivalCollision: null };
 
+  const rivalSkills = s.rivalSkills[rivalIndex] ?? createInitialSkills();
+  const stepMs = getRivalMoveCooldown(cpu.stepMs, rivalSkills);
+
   // Tutorial steps 4–5: simple lane patrol for collision practice
   if (s.phase === 'tutorial' && s.tutorialRivalActive) {
     r.moveTimer += dtMs;
-    if (r.moveTimer < cpu.stepMs) return { rival: r, collision, attemptDir, rivalRivalCollision: null };
-    r.moveTimer -= cpu.stepMs;
+    if (r.moveTimer < stepMs) return { rival: r, collision, attemptDir, rivalRivalCollision: null };
+    r.moveTimer -= stepMs;
 
     const moveDir = s.tutorialRivalWrongWay
       ? tutorialRivalPatrolDir(s.grid, r.x, r.y, 'wrongWayLoop')
@@ -2700,8 +2767,8 @@ function stepOneRival(
   }
 
   r.moveTimer += dtMs;
-  if (r.moveTimer < cpu.stepMs) return { rival: r, collision, attemptDir, rivalRivalCollision: null };
-  r.moveTimer -= cpu.stepMs;
+  if (r.moveTimer < stepMs) return { rival: r, collision, attemptDir, rivalRivalCollision: null };
+  r.moveTimer -= stepMs;
 
   if (cpu.hesitateChance > 0 && Math.random() < cpu.hesitateChance) {
     return { rival: r, collision, attemptDir, rivalRivalCollision: null };
@@ -2719,8 +2786,8 @@ function stepOneRival(
   const beforeY = r.y;
   r = updateNarrowCorridorState(r, s);
   const moveResult = applyRivalMovementStep(s, r, rivalIndex, cpu, events);
-  r = trackRivalStuckState(moveResult.rival, beforeX, beforeY, cpu.stepMs);
-  r = trackPushStuckState(r, rivalIndex, moveResult, beforeX, beforeY, cpu.stepMs, s);
+  r = trackRivalStuckState(moveResult.rival, beforeX, beforeY, stepMs);
+  r = trackPushStuckState(r, rivalIndex, moveResult, beforeX, beforeY, stepMs, s);
   return {
     rival: r,
     collision: moveResult.collision,
@@ -2741,7 +2808,7 @@ function isTrapTargetSlippable(state: GameState, target: KnockbackTarget): boole
   return rival != null && !rival.knockback && rival.stun <= 0;
 }
 
-function tryApplyBananaPeel(
+function tryApplyFloorTrap(
   state: GameState,
   x: number,
   y: number,
@@ -2749,12 +2816,13 @@ function tryApplyBananaPeel(
   moveDir: Direction | null,
   events: GameEvent[],
 ): GameState {
-  const peelIndex = findActiveBananaPeelIndex(state, x, y);
-  if (peelIndex < 0) return state;
+  const trapIndex = findActiveTrapIndex(state, x, y);
+  if (trapIndex < 0) return state;
+  const trap = state.traps[trapIndex];
 
   if (target.kind === 'player' && isMusouRunning(state)) {
     const traps = [...state.traps];
-    traps[peelIndex] = beginBananaPeelFade(traps[peelIndex], { x: 0, y: 0 });
+    traps[trapIndex] = beginTrapFade(traps[trapIndex], { x: 0, y: 0 });
     return { ...state, traps, version: state.version + 1 };
   }
 
@@ -2770,24 +2838,28 @@ function tryApplyBananaPeel(
       : state.rivals.find((r) => r.id === target.id)?.lastMoveDir ?? null;
 
   const slipDir = slipDirectionFromFacing(facing, moveDir ?? lastMoveDir);
-  const trapSeed = state.traps[peelIndex].id * 97 + x * 13 + y * 7;
+  const trapSeed = trap.id * 97 + x * 13 + y * 7;
+  const isWet = trap.kind === 'wetFloor';
 
   const kbResult = applyKnockback(
     state,
     target,
     slipDir,
-    BANANA_SLIP_FORCE,
-    BANANA_SLIP_DURATION_MS,
+    isWet ? WET_SLIP_FORCE : BANANA_SLIP_FORCE,
+    isWet ? WET_SLIP_DURATION_MS : BANANA_SLIP_DURATION_MS,
     true,
-    { peakScale: BANANA_PEAK_SCALE, liftPx: BANANA_LIFT_PX },
+    {
+      peakScale: isWet ? WET_PEAK_SCALE : BANANA_PEAK_SCALE,
+      liftPx: isWet ? WET_LIFT_PX : BANANA_LIFT_PX,
+    },
   );
 
   const traps = [...kbResult.state.traps];
-  traps[peelIndex] = beginBananaPeelFade(traps[peelIndex], slipDir);
+  traps[trapIndex] = beginTrapFade(traps[trapIndex], slipDir);
 
   events.push({
     type: 'trapTriggered',
-    kind: 'bananaPeel',
+    kind: trap.kind,
     x,
     y,
     who: target.kind === 'player' ? 'player' : 'rival',
@@ -2809,14 +2881,14 @@ function resolveTrapEntries(
 
   let s = state;
   if (s.player.x !== prevPlayer.x || s.player.y !== prevPlayer.y) {
-    s = tryApplyBananaPeel(s, s.player.x, s.player.y, { kind: 'player' }, s.player.lastMoveDir, events);
+    s = tryApplyFloorTrap(s, s.player.x, s.player.y, { kind: 'player' }, s.player.lastMoveDir, events);
   }
 
   for (const rival of s.rivals) {
     const prev = prevRivals.find((p) => p.id === rival.id);
     if (!prev) continue;
     if (rival.x !== prev.x || rival.y !== prev.y) {
-      s = tryApplyBananaPeel(
+      s = tryApplyFloorTrap(
         s,
         rival.x,
         rival.y,
@@ -2828,6 +2900,40 @@ function resolveTrapEntries(
   }
 
   return s;
+}
+
+function tickFever(state: GameState, dtMs: number, events: GameEvent[]): GameState {
+  if (state.phase !== 'playing') return state;
+  let s = state;
+
+  if (s.feverRemainingMs > 0) {
+    const next = Math.max(0, s.feverRemainingMs - dtMs);
+    if (next === 0 && s.feverRemainingMs > 0) {
+      events.push({ type: 'feverEnd' });
+    }
+    s = { ...s, feverRemainingMs: next };
+  }
+
+  if (s.feverTriggered || s.feverRemainingMs > 0) return s;
+
+  let shouldStart = false;
+  if (s.mode === 'lapAttack') {
+    shouldStart = s.raceTimeRemainingMs <= FEVER_LAP_REMAINING_MS && s.raceTimeRemainingMs > 0;
+  } else if (s.mode === 'raceToGoal') {
+    const halfPicks = Math.max(1, Math.ceil(s.pickCount / 2));
+    shouldStart =
+      s.elapsed >= FEVER_RACE_ELAPSED_MS || s.currentTarget >= halfPicks;
+  }
+
+  if (!shouldStart) return s;
+
+  events.push({ type: 'feverStart' });
+  return {
+    ...s,
+    feverTriggered: true,
+    feverRemainingMs: FEVER_DURATION_MS,
+    version: s.version + 1,
+  };
 }
 
 /**

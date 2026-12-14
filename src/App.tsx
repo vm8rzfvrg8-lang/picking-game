@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { GameState, GameMode, DEFAULT_CPU_COUNT, DEFAULT_PICK_COUNT, PLAYER_COOLDOWN_MS, TILE } from './game/constants';
+import { GameState, GameMode, DEFAULT_CPU_COUNT, DEFAULT_PICK_COUNT, PLAYER_COOLDOWN_MS, TILE, FEVER_DURATION_MS } from './game/constants';
 import { getComboCanvasColor, getComboMoveCooldown } from './game/combo';
 import { computeCameraTransform, cullBoundsFromCamera, gridDecorOffset, type CameraState, type CullBounds } from './game/camera';
 import { Difficulty } from './game/difficulty';
@@ -40,6 +40,7 @@ import {
   PA_DISPLAY_MS,
   PA_GO_DELAY_MS,
   PA_GO_TEXT,
+  PA_FEVER_TEXT,
   PA_TIME_WARNING_MS,
   PA_TIME_WARNING_TEXT,
 } from './game/paAnnounce';
@@ -96,6 +97,8 @@ import {
   tickMusouVisuals,
   triggerJamLightning,
   triggerLapComplete,
+  triggerFeverStart,
+  drawFeverScreenOverlay,
   triggerSkillClashFx,
   drawHadouAura,
   drawRivalSkillBurst,
@@ -535,25 +538,39 @@ export default function App() {
           triggerMusouArrival(vfx, ev.x, ev.y);
         } else if (ev.type === 'jamSignal') {
           triggerJamLightning(vfx, ev.x, ev.y, ev.radius);
-        } else if (ev.type === 'trapTriggered' && ev.kind === 'bananaPeel') {
-          sfx.bananaPeel(ev.seed);
+        } else if (ev.type === 'trapTriggered') {
+          if (ev.kind === 'bananaPeel') sfx.bananaPeel(ev.seed);
+          else sfx.bump();
         } else if (ev.type === 'knockbackWallHit') {
           triggerKnockbackWallFx(vfx, ev.x, ev.y);
         } else if (ev.type === 'skillUsed') {
           playSkillSfx(ev.skill);
-          if (ev.skill === SkillType.SuperSpeed) {
-            clearMusouTrail(vfx);
-            playerVisualRef.current = {
-              x: res.state.player.x,
-              y: res.state.player.y,
-            };
+          if (ev.who === 'rival' && ev.rivalId != null) {
+            const rival = res.state.rivals.find((r) => r.id === ev.rivalId);
+            if (rival) {
+              triggerRivalSkillActivate(
+                vfxRef.current,
+                ev.rivalId,
+                ev.skill,
+                rival.x,
+                rival.y,
+              );
+            }
+          } else {
+            if (ev.skill === SkillType.SuperSpeed) {
+              clearMusouTrail(vfx);
+              playerVisualRef.current = {
+                x: res.state.player.x,
+                y: res.state.player.y,
+              };
+            }
+            triggerSkillActivate(
+              vfxRef.current,
+              ev.skill,
+              res.state.player.x,
+              res.state.player.y,
+            );
           }
-          triggerSkillActivate(
-            vfxRef.current,
-            ev.skill,
-            res.state.player.x,
-            res.state.player.y,
-          );
         } else if (ev.type === 'win') {
           sfx.win();
           triggerWinBurst(vfx, res.state.player.x, res.state.player.y);
@@ -561,6 +578,10 @@ export default function App() {
         else if (ev.type === 'lapComplete') {
           sfx.lapComplete();
           triggerLapComplete(vfx, res.state.player.x, res.state.player.y, ev.lap);
+        } else if (ev.type === 'feverStart') {
+          sfx.paAnnounce();
+          showPaAnnounce(PA_FEVER_TEXT);
+          triggerFeverStart(vfx, res.state.player.x, res.state.player.y);
         }
       }
       if (
@@ -729,6 +750,16 @@ export default function App() {
         ctx.restore();
         ctx.restore();
         drawOffscreenTargetIndicator(ctx, gameRef.current, cam, viewW, viewH, blinkRef.current);
+        const feverMs = gameRef.current.feverRemainingMs;
+        if (feverMs > 0) {
+          drawFeverScreenOverlay(
+            ctx,
+            viewW,
+            viewH,
+            blinkRef.current,
+            Math.min(1, feverMs / FEVER_DURATION_MS),
+          );
+        }
         applyRetroColorFilter(ctx, viewW, viewH);
       }
     }
@@ -790,8 +821,8 @@ export default function App() {
     );
   }, []);
 
-  // Keyboard: Enter/Space starts; R restarts on result; 1/2/3 use skills (爆走/威圧/電波)
-  // ※ Q/W/EはWASD移動（Wが上移動）と衝突するため、移動キーと重複しない数字キーに変更。
+  // Keyboard: Enter/Space starts; Enter/Space/R restarts on won/lost/timeUp; 1/2/3 skills
+  // DEVのみ T で最寄りCPU威圧を強制発動。Q/W/EはWASDと衝突するため数字キーを使用。
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.code === 'Digit1' && !e.repeat) {
@@ -809,7 +840,7 @@ export default function App() {
         handleUseSkill(SkillType.JamSignal);
         return;
       }
-      if (e.code === 'KeyT' && !e.repeat) {
+      if (import.meta.env.DEV && e.code === 'KeyT' && !e.repeat) {
         e.preventDefault();
         handleDebugForceRivalSkill();
         return;
@@ -819,7 +850,14 @@ export default function App() {
         if (ph === 'start') {
           e.preventDefault();
           beginGame();
-        } else if (ph === 'won' || ph === 'lost') {
+        } else if (ph === 'won' || ph === 'lost' || ph === 'timeUp') {
+          e.preventDefault();
+          resetGame();
+        }
+      }
+      if (e.code === 'KeyR' && !e.repeat) {
+        const ph = gameRef.current.phase;
+        if (ph === 'won' || ph === 'lost' || ph === 'timeUp') {
           e.preventDefault();
           resetGame();
         }
@@ -873,6 +911,7 @@ export default function App() {
             mode={game.mode}
             raceTimeRemainingMs={game.raceTimeRemainingMs}
             lapCount={game.lapCount}
+            feverRemainingMs={game.feverRemainingMs}
             muted={muted}
             onToggleMute={toggleMute}
             onOpenAudioSettings={() => setAudioSettingsOpen(true)}
@@ -1014,7 +1053,9 @@ function drawSmoothEntities(
       },
     );
     if (rival.isPicking) {
-      drawPickGaugeAt(ctx, rivalVisual.x, ry, rival.pickProgress, 'rival');
+      drawPickGaugeAt(ctx, rivalVisual.x, ry, rival.pickProgress, 'rival', {
+        fever: state.feverRemainingMs > 0,
+      });
     }
   }
 
@@ -1036,10 +1077,13 @@ function drawSmoothEntities(
     speedBoost: isMusouActive(state) || state.pickCombo > 0,
     pushThrough: isPushThroughActive(state.skills),
     musouFade: state.musouFadeMs > 0 ? state.musouFadeMs / 600 : 0,
+    jamStun: state.player.jamGuideHiddenMs > 0,
     knockbackFx: getKnockbackDrawFx(state.player.knockback),
   });
   if (state.isPicking) {
-    drawPickGaugeAt(ctx, playerVisual.x, py, state.pickProgress, 'player');
+    drawPickGaugeAt(ctx, playerVisual.x, py, state.pickProgress, 'player', {
+      fever: state.feverRemainingMs > 0,
+    });
   }
 
   if (state.pickCombo > 0) {

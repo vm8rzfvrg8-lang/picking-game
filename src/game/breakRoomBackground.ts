@@ -45,20 +45,38 @@ export function isBreakRoomBackgroundReady(): boolean {
   );
 }
 
+/** Match warehouse wall concrete (`renderer` WALL_PIXEL) so home seams less. */
 function drawWallTile(ctx: CanvasRenderingContext2D, x: number, y: number) {
-  ctx.fillStyle = '#5a616a';
+  ctx.fillStyle = '#5a6070';
   ctx.fillRect(x, y, TILE, TILE);
-  ctx.fillStyle = '#4a515a';
+  ctx.fillStyle = '#4a5058';
   ctx.fillRect(x + 2, y + 2, TILE - 4, TILE - 4);
 }
 
+/**
+ * Receiving floor — warehouse grey base with a faint warm tint so the home
+ * stays readable but no longer jumps to beige against aisle concrete.
+ */
 function drawReceiveFloorTile(ctx: CanvasRenderingContext2D, x: number, y: number, gx: number, gy: number) {
   const light = (gx + gy) % 2 === 0;
-  ctx.fillStyle = light ? '#c4b89a' : '#b8ac90';
+  ctx.fillStyle = light ? '#8e969c' : '#828a90';
   ctx.fillRect(x, y, TILE, TILE);
-  ctx.strokeStyle = 'rgba(0,0,0,0.12)';
-  ctx.lineWidth = 1;
-  ctx.strokeRect(x + 0.5, y + 0.5, TILE - 1, TILE - 1);
+
+  ctx.fillStyle = paletteAlpha(PALETTE.shelfWood, 0.07);
+  ctx.fillRect(x, y, TILE, TILE);
+
+  ctx.fillStyle = '#727a82';
+  ctx.fillRect(x, y + TILE - 1, TILE, 1);
+  ctx.fillRect(x + TILE - 1, y, 1, TILE);
+
+  const seed = gx * 17 + gy * 31;
+  for (let i = 0; i < 3; i++) {
+    if ((seed + i * 5) % 4 !== 0) continue;
+    const px0 = x + ((seed + i * 11) % (TILE - 2)) + 1;
+    const py0 = y + ((seed + i * 17) % (TILE - 2)) + 1;
+    ctx.fillStyle = i % 2 === 0 ? '#7a828a' : '#6a727a';
+    ctx.fillRect(px0, py0, 1, 1);
+  }
 }
 
 /**

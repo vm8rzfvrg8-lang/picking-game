@@ -6,6 +6,7 @@ interface Props {
   mode?: GameMode;
   raceTimeRemainingMs?: number;
   lapCount?: number;
+  feverRemainingMs?: number;
   muted: boolean;
   onToggleMute: () => void;
   onOpenAudioSettings: () => void;
@@ -17,6 +18,7 @@ export function GameplayTopBar({
   mode,
   raceTimeRemainingMs,
   lapCount,
+  feverRemainingMs = 0,
   muted,
   onToggleMute,
   onOpenAudioSettings,
@@ -26,6 +28,7 @@ export function GameplayTopBar({
   const remainingSeconds = Math.max(0, (raceTimeRemainingMs ?? 0) / 1000);
   const seconds = isLapAttack ? remainingSeconds.toFixed(1) : (elapsedMs / 1000).toFixed(1);
   const timeLow = isLapAttack && remainingSeconds <= 10;
+  const feverOn = feverRemainingMs > 0;
 
   return (
     <div className="game-system-bar">
@@ -42,6 +45,11 @@ export function GameplayTopBar({
       {isLapAttack && (
         <div className="flex items-center gap-1 rounded-md border border-[#ffd93d]/50 bg-[#3a2f0c]/90 px-1.5 py-0.5 text-[10px] font-bold text-[#ffd93d] backdrop-blur-sm">
           周回 {(lapCount ?? 0) + 1}
+        </div>
+      )}
+      {feverOn && (
+        <div className="flex items-center gap-1 rounded-md border border-[#ff8c00]/70 bg-[#3a2008]/95 px-1.5 py-0.5 text-[10px] font-black text-[#ffb040] backdrop-blur-sm animate-pulse">
+          FEVER
         </div>
       )}
       <button

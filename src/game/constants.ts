@@ -10,7 +10,7 @@ export type Direction = Facing;
 
 import type { KnockbackState } from './knockback';
 
-export type TrapKind = 'bananaPeel';
+export type TrapKind = 'bananaPeel' | 'wetFloor';
 
 export interface TrapEntity {
   id: number;
@@ -173,6 +173,15 @@ export const LAP_ATTACK_TIME_LIMIT_MS = 90000;
 /** モードA: 1周回完了ごとのボーナス点。 */
 export const LAP_BONUS_SCORE = 20;
 
+/** フィーバー持続時間（ms）。 */
+export const FEVER_DURATION_MS = 12000;
+/** タイムアタック: 残り時間がこの値以下になったらフィーバー開始。 */
+export const FEVER_LAP_REMAINING_MS = 35000;
+/** クラシック: 経過時間がこの値を超えたらフィーバー候補。 */
+export const FEVER_RACE_ELAPSED_MS = 40000;
+/** フィーバー中のピック時間倍率（小さいほど速い）。 */
+export const FEVER_PICK_DURATION_MULT = 0.55;
+
 /** CPU body colors (index 0–6) — anchored to shared palette. */
 export const RIVAL_PALETTE = [
   { body: PALETTE.safetyOrange, light: '#ffb040', dark: '#a86000', outline: '#5a3800', stun: '#7a5a3a' },
@@ -259,6 +268,11 @@ export interface GameState {
   lapReturning: boolean;
   /** モードA: 完走済みの周回すべてを合計したピック数（currentTargetは周回ごとに0へリセットされるため別集計）。 */
   totalPicksAllLaps: number;
+
+  /** フィーバー残り時間（ms）。0 = 非発動。 */
+  feverRemainingMs: number;
+  /** 今試合でフィーバーを一度でも開始したか。 */
+  feverTriggered: boolean;
 }
 
 export function clampCpuCount(count: number): number {
