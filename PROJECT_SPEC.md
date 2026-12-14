@@ -80,7 +80,10 @@ HP概念なし。`stun` / `knockback` / `knockbackImmuneMs` / `softPassThroughMs
 
 ### スキルAI（簡易）
 `tryUseRivalSkill`（`skills.ts`）: 単一ゲージ満タン時、移動1歩タイミングで確率発動。
-- 近距離 → 威圧 / 中距離 → 電波 / それ以外 → 簡易爆走（約2.8秒の3倍速のみ、経路自動なし）
+- 近距離 → 威圧
+- 中距離 → 電波（プレイヤーピック中は電波優先を弱め、簡易爆走寄り）
+- それ以外 → 簡易爆走（約2.8秒の3倍速のみ、経路自動なし）
+- 電波は進行中ピックをキャンセルしない（ガイド遮断・移動混乱／CPUの新規ピック開始抑止）
 - 演出は `skillUsed` の `who:'rival'` + `triggerRivalSkillActivate`
 
 ### DEV専用
@@ -95,6 +98,7 @@ HP概念なし。`stun` / `knockback` / `knockbackImmuneMs` / `softPassThroughMs
 - `feverRemainingMs` / `feverTriggered`（`GameState`）
 - TA: 残り≤35秒で開始 / クラシック: 経過40秒 or 半分ピック
 - 持続12秒、ピック時間×0.55（プレイヤー・CPU共通）
+- 演出: 館内放送・トップバー `FEVER`・画面枠オレンジ・ピックゲージ暖色化
 
 ---
 
